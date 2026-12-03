@@ -14,6 +14,7 @@ internal sealed class Session
     private readonly IZapretInspector inspector;
     private readonly IZapretRuntimeInspector runtimeInspector;
     private readonly IZapretRuntimeController runtimeController;
+    private readonly BundledFlowseal? bundledFlowseal;
     private readonly LocalLog log;
     private readonly SemaphoreSlim stateGate = new(1);
     private bool canSave;
@@ -27,14 +28,20 @@ internal sealed class Session
 
     public Session(IUserStore store, IZapretInspector inspector, DesktopDialogs dialogs, LocalLog log,
         IZapretRuntimeInspector runtimeInspector, IZapretRuntimeController runtimeController)
+        : this(store, inspector, dialogs, log, runtimeInspector, runtimeController, null) { }
+
+    public Session(IUserStore store, IZapretInspector inspector, DesktopDialogs dialogs, LocalLog log,
+        IZapretRuntimeInspector runtimeInspector, IZapretRuntimeController runtimeController, BundledFlowseal? bundledFlowseal)
     {
         this.store = store;
         this.inspector = inspector;
         this.runtimeInspector = runtimeInspector;
         this.runtimeController = runtimeController;
+        this.bundledFlowseal = bundledFlowseal;
         this.log = log;
         Dialogs = dialogs;
         ChooseFolderCommand = Command(ChooseFolderAsync, () => CanChooseFolder);
+        UseBundledFlowsealCommand = Command(UseBundledFlowsealAsync, () => CanChooseFolder && CanOfferBundledFlowseal);
         RefreshStatusCommand = Command(RefreshIntegrationAsync,
             () => State.Settings.ZapretDirectory is not null && !IsRuntimeBusy);
         RefreshIntegrationCommand = RefreshStatusCommand;
@@ -59,7 +66,13 @@ internal sealed class Session
     public ManagedZapretRun? ManagedRun { get; private set; }
     public string? RuntimeOperation { get; private set; }
     public string? RuntimeOperationStrategy { get; private set; }
-    public bool IsRuntimeBusy => IsCheckingStatus || RuntimeOperation is not null;
+    public bool IsRuntimeBusy => IsPreparingBundledFlowseal || IsCheckingStatus || RuntimeOperation is not null;
+    public bool HasBundledFlowseal => bundledFlowseal is not null;
+    public bool IsPreparingBundledFlowseal { get; private set; }
+    public bool UsesBundledFlowseal => bundledFlowseal is not null &&
+        StringComparer.OrdinalIgnoreCase.Equals(Installation?.Directory, bundledFlowseal.InstallDirectory);
+    public bool CanOfferBundledFlowseal => bundledFlowseal is not null &&
+        (!UsesBundledFlowseal || Installation?.IsValid != true);
     public bool CanChooseFolder => canSave && !IsRuntimeBusy && ManagedRun is null;
     private bool HasStrategy(string? file) => Installation is { IsValid: true } install &&
         install.Strategies.Any(strategy => StringComparer.OrdinalIgnoreCase.Equals(strategy.FileName, file));
@@ -74,6 +87,7 @@ internal sealed class Session
     public IReadOnlyList<string> RejectedFolderDiagnostics { get; private set; } = [];
     public string DataDirectory => store.DataDirectory;
     public ICommand ChooseFolderCommand { get; }
+    public ICommand UseBundledFlowsealCommand { get; }
     public ICommand RefreshIntegrationCommand { get; }
     public ICommand RefreshStatusCommand { get; }
     public ICommand StartCommand { get; }
@@ -105,7 +119,11 @@ internal sealed class Session
             Notify("Не удалось загрузить локальные данные. Подробности есть в журнале.", NotificationKind.Error);
         }
 
-        if (State.Settings.ZapretDirectory is not null)
+        if (bundledFlowseal is not null && canSave && !State.Settings.UseExternalFlowseal)
+        {
+            await UseBundledFlowsealAsync();
+        }
+        else if (State.Settings.ZapretDirectory is not null)
         {
             try
             {
@@ -191,23 +209,8 @@ internal sealed class Session
                 return false;
             }
 
-            var strategy = result.Strategies.FirstOrDefault(item =>
-                string.Equals(item.FileName, State.Settings.StrategyFile, StringComparison.OrdinalIgnoreCase))
-                ?? result.Strategies.FirstOrDefault(item => item.FileName.Equals("general.bat", StringComparison.OrdinalIgnoreCase))
-                ?? result.Strategies.FirstOrDefault();
-
-            var next = State with
-            {
-                Settings = State.Settings with
-                {
-                    ZapretDirectory = result.Directory,
-                    StrategyFile = strategy?.FileName,
-                    OnboardingCompleted = true
-                }
-            };
-            await CommitAsync(next, publish: false);
-            RejectedFolderDiagnostics = [];
-            await CheckIntegrationAsync(result);
+            var useExternal = !StringComparer.OrdinalIgnoreCase.Equals(result.Directory, bundledFlowseal?.InstallDirectory);
+            await ConnectAsync(result, useExternal);
             Notify("Папка Flowseal подключена.", NotificationKind.Success);
             return true;
         }
@@ -215,6 +218,56 @@ internal sealed class Session
         {
             stateGate.Release();
         }
+    }
+
+    private async Task UseBundledFlowsealAsync()
+    {
+        if (bundledFlowseal is null)
+            return;
+        await RunExclusiveAsync(async () =>
+        {
+            if (!CanChooseFolder || runtimeController.Current is not null)
+                return;
+            IsPreparingBundledFlowseal = true;
+            Publish();
+            try
+            {
+                var result = await bundledFlowseal.PrepareAsync();
+                if (!result.IsValid)
+                    throw new InvalidDataException(result.Diagnostics.FirstOrDefault() ?? "Проверьте папку данных.");
+                await ConnectAsync(result, useExternal: false);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                log.Write(error);
+                Notify("Не удалось подготовить встроенный Flowseal. Проверьте раздел «Настройки».", NotificationKind.Warning);
+                RejectedFolderDiagnostics = [error is InvalidDataException
+                    ? error.Message
+                    : "Проверьте доступ к папке данных и попробуйте подключить встроенную сборку снова."];
+            }
+            finally
+            {
+                IsPreparingBundledFlowseal = false;
+                Publish();
+            }
+        });
+    }
+
+    private async Task ConnectAsync(ZapretInstallation installation, bool useExternal)
+    {
+        var strategy = installation.Strategies.FirstOrDefault(item =>
+            StringComparer.OrdinalIgnoreCase.Equals(item.FileName, State.Settings.StrategyFile))
+            ?? installation.Strategies.FirstOrDefault();
+        var settings = State.Settings with
+        {
+            ZapretDirectory = installation.Directory,
+            StrategyFile = strategy?.FileName,
+            OnboardingCompleted = true,
+            UseExternalFlowseal = useExternal
+        };
+        await CommitAsync(State with { Settings = settings }, publish: false);
+        RejectedFolderDiagnostics = [];
+        await CheckIntegrationAsync(installation);
     }
 
     public async Task RunExclusiveAsync(Func<Task> operation)

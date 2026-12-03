@@ -8,5 +8,7 @@
     <InternalsVisibleTo Include="Zapretiks.Tests" />
     <ProjectReference Include="..\Zapretiks.Core\Zapretiks.Core.csproj" />
     <EmbeddedResource Include="Catalog.json" LogicalName="Zapretiks.Catalog.json" />
+    <EmbeddedResource Include="ThirdParty/Flowseal/zapret-discord-youtube-2.0.0.zip" LogicalName="Zapretiks.Flowseal.2.0.0.zip" />
+    <None Update="ThirdParty/Flowseal/*.txt;ThirdParty/Flowseal/*.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

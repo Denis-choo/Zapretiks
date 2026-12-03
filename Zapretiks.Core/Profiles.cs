@@ -41,7 +41,8 @@ public sealed record UserSettings(
     bool OnboardingCompleted = false,
     bool RememberPage = false,
     string? LastPage = null,
-    bool AutoScanSteam = false);
+    bool AutoScanSteam = false,
+    bool UseExternalFlowseal = false);
 
 public sealed record UserState(UserSettings Settings, InstalledProfile[] Profiles)
 {

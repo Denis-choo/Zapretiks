@@ -6,7 +6,10 @@ namespace Zapretiks.Infrastructure;
 
 public sealed partial class FlowsealInspector : IZapretInspector
 {
-    private static readonly string[] RequiredBinaries = ["winws.exe", "WinDivert.dll", "WinDivert64.sys", "cygwin1.dll"];
+    private static readonly string[] SharedBinaries = ["WinDivert.dll", "WinDivert64.sys", "cygwin1.dll"];
+    private static readonly string[] Zapret2Scripts = ["blobs.lua", "zapret-lib.lua", "zapret-antidpi.lua"];
+    internal const string Zapret1Engine = "winws.exe";
+    internal const string Zapret2Engine = "winws2.exe";
     private static readonly string[] BaseLists = ["list-general.txt", "list-exclude.txt", "ipset-all.txt", "ipset-exclude.txt"];
     private static readonly StringComparer StrategyOrder = StringComparer.Create(
         CultureInfo.InvariantCulture, CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
@@ -33,10 +36,6 @@ public sealed partial class FlowsealInspector : IZapretInspector
                 .ToArray();
             if (strategies.Length == 0)
                 diagnostics.Add("В корне папки не найдены стратегии general*.bat.");
-
-            var missingBinaries = RequiredBinaries.Where(file => !File.Exists(Path.Combine(root, "bin", file))).ToArray();
-            if (missingBinaries.Length > 0)
-                diagnostics.Add($"Не найдены компоненты в папке bin: {string.Join(", ", missingBinaries)}.");
 
             var listsPath = Path.Combine(root, "lists");
             var hasLists = Directory.Exists(listsPath);
@@ -72,11 +71,26 @@ public sealed partial class FlowsealInspector : IZapretInspector
             if (version is null)
                 diagnostics.Add("Версию сборки определить не удалось.");
 
-            return new(root, strategies.Length > 0 && missingBinaries.Length == 0 && hasLists,
+            var bin = Path.Combine(root, "bin");
+            var usesZapret2 = version?.StartsWith("2.", StringComparison.Ordinal) == true ||
+                (!File.Exists(Path.Combine(bin, Zapret1Engine)) && File.Exists(Path.Combine(bin, Zapret2Engine)));
+            var engine = usesZapret2 ? Zapret2Engine : Zapret1Engine;
+            var missingBinaries = SharedBinaries.Prepend(engine).Where(file => !File.Exists(Path.Combine(bin, file))).ToArray();
+            if (missingBinaries.Length > 0)
+                diagnostics.Insert(0, $"Не найдены компоненты в папке bin: {string.Join(", ", missingBinaries)}.");
+
+            var missingScripts = usesZapret2
+                ? Zapret2Scripts.Where(file => !File.Exists(Path.Combine(root, "lua", file))).ToArray()
+                : [];
+            if (missingScripts.Length > 0)
+                diagnostics.Insert(0, $"Не найдены скрипты Zapret 2 в папке lua: {string.Join(", ", missingScripts)}.");
+
+            return new(root, strategies.Length > 0 && missingBinaries.Length == 0 && missingScripts.Length == 0 && hasLists,
                 version, strategies, diagnostics)
             {
                 HasServiceScript = hasService,
-                HasLists = hasLists
+                HasLists = hasLists,
+                EngineFileName = engine
             };
         }
         catch (Exception exception) when (LocalFile.IsReadError(exception) || exception is ArgumentException or NotSupportedException)

@@ -143,7 +143,7 @@ public sealed class FlowsealRuntimeController : IZapretRuntimeController
         WindowsStrategyJob? candidate = WindowsStrategyJob.Launch(installation.Directory, strategy);
         try
         {
-            var expected = Path.Combine(installation.Directory, "bin", "winws.exe");
+            var expected = Path.Combine(installation.Directory, "bin", installation.EngineFileName);
             var elapsed = Stopwatch.StartNew();
             while (!candidate.FindEngine(expected))
             {

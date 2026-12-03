@@ -1,8 +1,11 @@
 using Zapretiks.Core;
 using Zapretiks.Infrastructure;
 
-if (args is ["--runtime-test-engine"])
+if (args is ["--runtime-test-engine", ..])
 {
+    if (args is [_, "--probe-console"])
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "console.txt"),
+            RuntimeControlTests.HasConsoleWindow() ? "console" : "background");
     await Task.Delay(TimeSpan.FromMinutes(1));
     return 0;
 }
@@ -16,6 +19,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Profile exchange validates the schema and clears verification", TransferProfile),
     ("Cover images are portable and reject remote references and oversized rasters", TransferCover),
     ("Flowseal folder validation and strategy discovery", InspectInstallation),
+    ("Embedded Flowseal 2 starts with all its strategies and preserves editable files", PrepareBundledFlowseal),
     ("Preview skips duplicates, conflicts, and demo entries without writing", PreviewChanges),
     ("Disabled IPSet keeps its mode marker", PreserveIpsetMode),
     ("Steam scanner reads an additional library and ignores partial installs", ScanSteamLibraries),
@@ -23,10 +27,29 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Runtime state distinguishes unavailable, missing, and unreadable processes", RuntimeStatusTests.UnknownStates),
     ("Runtime state supports cancellation without leaking process details", RuntimeStatusTests.Cancellation),
     ("Managed strategies start, switch, and stop the owned Windows process", RuntimeControlTests.Lifecycle),
+    ("Zapret 2 launches without a console from a minimized Flowseal strategy", RuntimeControlTests.BackgroundZapret2),
     ("A failed switch attempts to restore the previous strategy", RuntimeControlTests.FailedSwitch),
     ("Solutions apply and undo their own changes", ConfigurationEditorTests.ApplyAndUndo),
     ("An outdated or interrupted write preserves user changes", ConfigurationEditorTests.ConflictsAndRecovery)
 };
+
+static async Task PrepareBundledFlowseal()
+{
+    using var directory = Directory.CreateTempSubdirectory("zapretiks-flowseal-").ToCleanup();
+    var bundled = new BundledFlowseal(directory.Path, new FlowsealInspector());
+    var installations = await Task.WhenAll(bundled.PrepareAsync(), bundled.PrepareAsync());
+    var installation = installations[0];
+    Check(installations.All(item => item.IsValid && item.Version == BundledFlowseal.Version &&
+        item.EngineFileName == "winws2.exe" && item.Strategies.Count == 24 &&
+        item.Strategies[0].FileName == "general.bat"), "Expected the fully embedded Flowseal 2.0.0 release.");
+    var editedList = Path.Combine(installation.Directory, "lists", "list-general-user.txt");
+    await File.WriteAllTextAsync(editedList, "example.test");
+    var lua = Path.Combine(installation.Directory, "lua", "blobs.lua");
+    File.Delete(lua);
+    Check((await bundled.PrepareAsync()).IsValid && File.Exists(lua) &&
+        await File.ReadAllTextAsync(editedList) == "example.test",
+        "Preparing the embedded release again must restore missing files and keep library edits.");
+}
 
 var failures = 0;
 foreach (var (name, run) in tests)

@@ -29,7 +29,7 @@ public sealed class FlowsealRuntimeInspector : IZapretRuntimeInspector
         if (!installation.IsValid)
             return new(ZapretRuntimeState.Unavailable);
 
-        var expectedPath = NormalizePath(Path.Combine(installation.Directory, "bin", "winws.exe"));
+        var expectedPath = NormalizePath(Path.Combine(installation.Directory, "bin", installation.EngineFileName));
         if (expectedPath is null)
             return new(ZapretRuntimeState.Unavailable);
 
@@ -111,8 +111,16 @@ internal sealed class WindowsRuntimeProcessSource : IRuntimeProcessSource
     [SupportedOSPlatform("windows")]
     private static RuntimeProcessSnapshot CaptureWindows(CancellationToken cancellationToken)
     {
-        var candidates = Process.GetProcessesByName("winws");
-        var observations = new List<RuntimeProcessObservation>(candidates.Length);
+        var observations = new List<RuntimeProcessObservation>();
+        CaptureEngine(FlowsealInspector.Zapret1Engine, observations, cancellationToken);
+        CaptureEngine(FlowsealInspector.Zapret2Engine, observations, cancellationToken);
+        return new(true, observations);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void CaptureEngine(string fileName, List<RuntimeProcessObservation> observations, CancellationToken cancellationToken)
+    {
+        var candidates = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(fileName));
         try
         {
             foreach (var process in candidates)
@@ -120,7 +128,7 @@ internal sealed class WindowsRuntimeProcessSource : IRuntimeProcessSource
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    var observation = ReadProcess(process.Id);
+                    var observation = ReadProcess(process.Id, fileName);
                     if (observation is not null)
                         observations.Add(observation);
                 }
@@ -136,11 +144,10 @@ internal sealed class WindowsRuntimeProcessSource : IRuntimeProcessSource
                 process.Dispose();
         }
 
-        return new(true, observations);
     }
 
     [SupportedOSPlatform("windows")]
-    private static RuntimeProcessObservation? ReadProcess(int processId)
+    private static RuntimeProcessObservation? ReadProcess(int processId, string fileName)
     {
         const uint limitedQueryInformation = 0x1000;
         const int invalidParameter = 87;
@@ -167,7 +174,7 @@ internal sealed class WindowsRuntimeProcessSource : IRuntimeProcessSource
 
         // A PID may have been reused since GetProcessesByName took its snapshot.
         var executablePath = path.ToString();
-        return Path.GetFileName(executablePath).Equals("winws.exe", StringComparison.OrdinalIgnoreCase)
+        return Path.GetFileName(executablePath).Equals(fileName, StringComparison.OrdinalIgnoreCase)
             ? new(executablePath) : null;
     }
 

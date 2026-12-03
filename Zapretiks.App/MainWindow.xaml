@@ -112,7 +112,7 @@
                 BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="0,0,0,1">
             <Grid>
                 <StackPanel Orientation="Horizontal" Margin="14,0,0,0" VerticalAlignment="Center">
-                    <TextBlock Text="Zapretiks" Foreground="{StaticResource TextBrush}"
+                    <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" Foreground="{StaticResource TextBrush}"
                                VerticalAlignment="Center" FontSize="14" FontWeight="Bold" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">

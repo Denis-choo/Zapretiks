@@ -14,6 +14,9 @@ internal sealed class CatalogViewModel : ViewModel
     private const string References = "На проверке";
     private readonly Session session;
     private readonly ICatalogService catalog;
+    private readonly ICommunityCatalog? community;
+    private IReadOnlyList<SolutionProfile> builtIn = [];
+    private IReadOnlyList<SolutionProfile> published = [];
     private IReadOnlyList<SolutionProfile> profiles = [];
     private IReadOnlyList<ProfileRow> items = [];
     private ProfileRow? selectedItem;
@@ -22,11 +25,20 @@ internal sealed class CatalogViewModel : ViewModel
     private string selectedSource = AllSources;
     private string? statusMessage;
     private IReadOnlyList<string> sources = [AllSources];
+    private bool communityRequested;
+    private bool isRefreshingCommunity;
+    private string? communityStatus;
 
     public CatalogViewModel(Session session, ICatalogService catalog, Action<string> openInLibrary)
+        : this(session, catalog, openInLibrary, null) { }
+
+    public CatalogViewModel(Session session, ICatalogService catalog, Action<string> openInLibrary,
+        ICommunityCatalog? community)
     {
         this.session = session;
         this.catalog = catalog;
+        this.community = community;
+        RefreshCommunityCommand = session.Command(RefreshCommunityAsync, () => HasCommunity && !IsRefreshingCommunity);
         ResetFiltersCommand = session.Action(ResetFilters);
         InstallCommand = session.Command(ToggleInstallationAsync,
             parameter => session.CanSave && (parameter as ProfileRow ?? SelectedItem) is { SharesLocalId: false, IsReference: false });
@@ -47,6 +59,9 @@ internal sealed class CatalogViewModel : ViewModel
     public IReadOnlyList<string> Categories { get; } = [AllCategories, "Игры", "Сервисы"];
     public IReadOnlyList<string> Sources => sources;
     public bool HasSourceFilter => Sources.Count > 2;
+    public bool HasCommunity => community is not null;
+    public bool IsRefreshingCommunity { get => isRefreshingCommunity; private set => Set(ref isRefreshingCommunity, value); }
+    public string? CommunityStatus { get => communityStatus; private set => Set(ref communityStatus, value); }
     public bool HasReferences => profiles.Any(profile => profile.ReportUrl is not null);
     public bool HasOnlyExamples => !HasReferences && profiles.Count > 0 && profiles.All(profile => profile.IsDemo);
     public IReadOnlyList<ProfileRow> Items => items;
@@ -59,6 +74,7 @@ internal sealed class CatalogViewModel : ViewModel
     }
     public string? StatusMessage { get => statusMessage; private set => Set(ref statusMessage, value); }
     public ICommand ResetFiltersCommand { get; }
+    public ICommand RefreshCommunityCommand { get; }
     public ICommand InstallCommand { get; }
     public ICommand OpenInLibraryCommand { get; }
     public ICommand OpenReferenceCommand { get; }
@@ -78,22 +94,62 @@ internal sealed class CatalogViewModel : ViewModel
     public string SelectedSource
     {
         get => selectedSource;
-        set { if (Set(ref selectedSource, value)) Refresh(); }
+        set { if (sources.Contains(value) && Set(ref selectedSource, value)) Refresh(); }
     }
 
     public async Task LoadAsync()
     {
         try
         {
-            profiles = await catalog.LoadAsync();
-            UpdateSources();
-            Refresh();
+            builtIn = await catalog.LoadAsync();
+            RebuildCatalog();
         }
         catch (Exception error)
         {
             StatusMessage = "Не удалось загрузить локальный каталог.";
             session.Report(error);
         }
+    }
+
+    public void LoadCommunityWhenOpened()
+    {
+        if (HasCommunity && !communityRequested)
+            RefreshCommunityCommand.Execute(null);
+    }
+
+    public async Task RefreshCommunityAsync()
+    {
+        if (community is null || IsRefreshingCommunity) return;
+        communityRequested = true;
+        IsRefreshingCommunity = true;
+        CommunityStatus = "Загружаем решения сообщества…";
+        try
+        {
+            published = await community.LoadPublishedAsync();
+            RebuildCatalog();
+            CommunityStatus = published.Count > 0
+                ? $"Опубликовано решений от сообщества: {published.Count}."
+                : "Публикаций от сообщества пока нет.";
+        }
+        catch (Exception)
+        {
+            CommunityStatus = published.Count > 0
+                ? "Не удалось обновить каталог. Показаны ранее загруженные решения."
+                : "Не удалось загрузить каталог сообщества. Встроенные карточки доступны.";
+        }
+        finally
+        {
+            IsRefreshingCommunity = false;
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    private void RebuildCatalog()
+    {
+        var ids = builtIn.Select(item => item.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        profiles = [.. published.Where(item => ids.Add(item.Id)), .. builtIn];
+        UpdateSources();
+        Refresh();
     }
 
     private async Task ToggleInstallationAsync(object? parameter)

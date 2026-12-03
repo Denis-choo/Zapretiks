@@ -221,6 +221,63 @@
                             <TextBlock Style="{StaticResource PageNotice}" Text="{Binding StatusMessage}"
                                        AutomationProperties.LiveSetting="Polite" />
 
+                            <Border Margin="0,0,0,16" Padding="14">
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource CardBorder}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CanSubmitSelected}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <StackPanel>
+                                    <TextBlock Text="Последняя заявка" Style="{StaticResource CaptionText}" />
+                                    <TextBlock Text="{Binding SubmissionStatusText}" Margin="0,3,0,6"
+                                               AutomationProperties.LiveSetting="Polite">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource SmallTitleText}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding LatestSubmissionStatus}" Value="Pending">
+                                                        <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding LatestSubmissionStatus}" Value="Approved">
+                                                        <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding LatestSubmissionStatus}" Value="Rejected">
+                                                        <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock Style="{StaticResource PageNotice}" Text="{Binding RejectionReason}" />
+                                    <TextBlock Style="{StaticResource PageNotice}" Text="{Binding SubmissionRefreshNotice}"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                    <WrapPanel Margin="0,2,0,0">
+                                        <Button Content="Отправить в общий каталог" Command="{Binding SubmitCommand}"
+                                                Style="{StaticResource SecondaryButton}" Margin="0,0,6,5" />
+                                        <Button Content="Обновить статус" Command="{Binding RefreshSubmissionsCommand}"
+                                                Style="{StaticResource GhostButton}" Margin="0,0,0,5" />
+                                    </WrapPanel>
+                                    <TextBlock Style="{StaticResource PageNotice}" Text="{Binding SubmissionMessage}"
+                                               Margin="0,2,0,0" AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="Для публикации решения запросите ключ автора у владельца каталога."
+                                       Margin="0,0,0,14">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding NeedsAuthorAccess}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <WrapPanel Margin="0,0,0,16">
                                 <Button Content="{DynamicResource Library.Edit}" Command="{Binding EditCommand}" Margin="0,0,6,4">
                                     <Button.Style>

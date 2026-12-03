@@ -90,7 +90,7 @@ public sealed class JsonProfileTransfer : IProfileTransfer
 
 internal static class ProfileJson
 {
-    private static readonly JsonSerializerOptions Options = new()
+    internal static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,

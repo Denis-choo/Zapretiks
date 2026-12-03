@@ -17,6 +17,9 @@ internal abstract class IntegrationViewModel : ViewModel
 
     protected Session Session { get; }
     public ICommand ChooseFolderCommand => Session.ChooseFolderCommand;
+    public ICommand UseBundledFlowsealCommand => Session.UseBundledFlowsealCommand;
+    public bool CanOfferBundledFlowseal => Session.CanOfferBundledFlowseal;
+    public bool UsesBundledFlowseal => Session.UsesBundledFlowseal;
     public bool HasConnectedInstallation => Session.Installation is { IsValid: true };
     public bool CanSelectStrategy => HasConnectedInstallation && Session.CanSave && !savingStrategy && !Session.IsRuntimeBusy;
     public IReadOnlyList<string> Strategies { get; private set; } = [];
@@ -35,10 +38,11 @@ internal abstract class IntegrationViewModel : ViewModel
         }
     }
 
-    public string IntegrationTitle => Session.Installation?.IsValid switch
+    public string IntegrationTitle => Session.Installation switch
     {
-        true => "Папка подключена",
-        false => "Нужна проверка папки",
+        { IsValid: true, Version: { } version } when UsesBundledFlowseal => $"Встроенный Flowseal {version}",
+        { IsValid: true } => "Папка подключена",
+        { IsValid: false } => "Нужна проверка папки",
         _ => "Папка не подключена"
     };
 
@@ -56,6 +60,8 @@ internal abstract class IntegrationViewModel : ViewModel
         Raise(nameof(IntegrationDetail));
         Raise(nameof(HasConnectedInstallation));
         Raise(nameof(CanSelectStrategy));
+        Raise(nameof(CanOfferBundledFlowseal));
+        Raise(nameof(UsesBundledFlowseal));
 
         refreshingStrategy = true;
         try
@@ -123,6 +129,7 @@ internal sealed class HomeViewModel : IntegrationViewModel
             Raise(nameof(InstalledCount));
             Raise(nameof(HasProfiles));
             Raise(nameof(HasConfiguredFolder));
+            Raise(nameof(SetupNote));
             Raise(nameof(EnabledCount));
             Raise(nameof(RecentProfileTitles));
         };
@@ -132,7 +139,14 @@ internal sealed class HomeViewModel : IntegrationViewModel
     public bool HasManagedRun => Session.ManagedRun is not null;
     public bool ShowSwitch => Session.ManagedRun is { } run && SelectedStrategy is { } selected &&
         !string.Equals(selected, run.StrategyFile, StringComparison.OrdinalIgnoreCase);
-    public bool HasConfiguredFolder => Session.State.Settings.ZapretDirectory is not null;
+    public bool HasConfiguredFolder => Session.Installation is not null;
+    public string SetupNote => Session.IsPreparingBundledFlowseal
+        ? "Распаковываем встроенную сборку Flowseal…"
+        : Session.HasBundledFlowseal
+            ? "Подключите встроенную сборку Flowseal, чтобы запустить стратегию."
+            : "Выберите папку распакованной сборки Flowseal.";
+    public string SetupButtonText => Session.HasBundledFlowseal ? "Подключить встроенную сборку" : "Выбрать папку";
+    public ICommand SetupCommand => Session.HasBundledFlowseal ? UseBundledFlowsealCommand : ChooseFolderCommand;
     public bool IsRunning => !IsCheckingStatus && Session.RuntimeStatus.State == ZapretRuntimeState.Running;
     public bool IsStatusWarning => !IsCheckingStatus && (Session.RuntimeStatus.State is
         ZapretRuntimeState.Unknown or ZapretRuntimeState.Unavailable ||
@@ -153,7 +167,7 @@ internal sealed class HomeViewModel : IntegrationViewModel
             if (Session.RuntimeOperation is not null)
                 return Session.RuntimeOperationStrategy ?? "";
             if (IsCheckingStatus)
-                return "Проверяем файлы сборки и процессы winws.exe.";
+                return "Проверяем файлы сборки и запущенные процессы zapret.";
 
             var status = Session.RuntimeStatus;
             var detail = status.State switch
@@ -165,7 +179,7 @@ internal sealed class HomeViewModel : IntegrationViewModel
                 ZapretRuntimeState.Running => "Завершите внешний запуск zapret, чтобы управлять им здесь.",
                 ZapretRuntimeState.NotRunning when status.OtherProcessCount > 0 =>
                     "Сначала остановите zapret в другой папке и обновите статус.",
-                ZapretRuntimeState.NotRunning => "Запустите выбранную стратегию из вашей сборки Flowseal.",
+                ZapretRuntimeState.NotRunning => "",
                 _ when status.AccessDeniedProcessCount > 0 || status.EnumerationAccessDenied =>
                     "Windows ограничила доступ к данным процессов. Принадлежность подключённой папке не подтверждена.",
                 _ => "Не удалось подтвердить состояние процесса. Повторите проверку."
@@ -174,7 +188,7 @@ internal sealed class HomeViewModel : IntegrationViewModel
             if (status.MatchingProcessCount > 1 && HasManagedRun)
                 detail += " Из этой же папки работает ещё один процесс.";
             if (status.OtherProcessCount > 0 && status.State != ZapretRuntimeState.NotRunning)
-                detail += $" Процессы winws.exe из других папок: {status.OtherProcessCount}.";
+                detail += $" Другие процессы zapret: {status.OtherProcessCount}.";
             if (status.State == ZapretRuntimeState.Running && status.UnresolvedProcessCount > 0)
                 detail += $" Процессы с недоступными данными: {status.UnresolvedProcessCount}.";
 
@@ -214,10 +228,10 @@ internal sealed class SettingsViewModel : IntegrationViewModel
     public string FolderDisplay => Session.State.Settings.ZapretDirectory ?? "Папка ещё не выбрана";
     public bool HasDiagnosis => Session.Installation is not null || Session.RejectedFolderDiagnostics.Count > 0;
     public IReadOnlyList<string> Diagnostics => Session.RejectedFolderDiagnostics.Count > 0
-        ? ["Последняя выбранная папка", .. Session.RejectedFolderDiagnostics]
+        ? Session.RejectedFolderDiagnostics
         : Session.Installation?.Diagnostics ?? [];
     public string DataFolderDisplay => Session.DataDirectory;
-    public string VersionText => "0.1.0";
+    public string VersionText => typeof(App).Assembly.GetName().Version!.ToString(3);
     public ICommand RefreshIntegrationCommand => Session.RefreshIntegrationCommand;
     public ICommand OpenDataFolderCommand => Session.OpenDataFolderCommand;
     public ICommand OpenUpstreamCommand => Session.OpenUpstreamCommand;

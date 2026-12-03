@@ -75,6 +75,9 @@
                                 </Grid>
                             </Border>
 
+                            <Button Content="Подключить встроенную сборку" Command="{Binding UseBundledFlowsealCommand}"
+                                    Visibility="{Binding CanOfferBundledFlowseal, Converter={StaticResource BooleanVisibility}}"
+                                    Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="9,4,0,6" />
                             <Button Content="{DynamicResource Settings.ShowOnboarding}" Command="{Binding ShowOnboardingCommand}"
                                     Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="5,2,0,6" />
                             <Border Visibility="{Binding HasConnectedInstallation, Converter={StaticResource BooleanVisibility}}" Style="{StaticResource SettingsRow}">

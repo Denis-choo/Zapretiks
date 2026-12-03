@@ -1,36 +1,87 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 
 namespace Zapretiks.Infrastructure;
 
 /// <summary>Private, non-inheritable Windows job. Closing its handle ends only this launch and its children.</summary>
-internal sealed class WindowsStrategyJob : IDisposable
+internal sealed partial class WindowsStrategyJob : IDisposable
 {
     private readonly SafeFileHandle job;
+    private readonly string? backgroundScript;
     private SafeProcessHandle? engine;
 
-    private WindowsStrategyJob(SafeFileHandle job) => this.job = job;
+    private WindowsStrategyJob(SafeFileHandle job, string? backgroundScript)
+    {
+        this.job = job;
+        this.backgroundScript = backgroundScript;
+    }
 
     public bool EngineIsAlive => engine is not null && WaitForSingleObject(engine, 0) == 258;
 
     public static WindowsStrategyJob Launch(string directory, string strategy)
     {
         var handle = CreateJobObjectW(0, null);
+        string? backgroundScript = null;
         try
         {
             Check(!handle.IsInvalid);
             var limits = new ExtendedLimits { Basic = new BasicLimits { LimitFlags = 0x2000 } }; // KILL_ON_JOB_CLOSE
             Check(SetInformationJobObject(handle, 9, ref limits, Marshal.SizeOf<ExtendedLimits>()));
-            LaunchInJob(handle, directory, strategy);
-            return new(handle);
+            backgroundScript = PrepareBackgroundScript(directory, strategy);
+            LaunchInJob(handle, directory, backgroundScript is null ? strategy : Path.GetFileName(backgroundScript));
+            return new(handle, backgroundScript);
         }
         catch
         {
             handle.Dispose();
+            RemoveBackgroundScript(backgroundScript);
             throw;
         }
+    }
+
+    private static string? PrepareBackgroundScript(string directory, string strategy)
+    {
+        using var source = File.OpenRead(Path.Combine(directory, strategy));
+        if (source.Length > 256 * 1024)
+            return null;
+        // A byte-preserving read keeps the original CMD code page and leaves all arguments in the script.
+        using var reader = new StreamReader(source, Encoding.Latin1, detectEncodingFromByteOrderMarks: false);
+        var original = reader.ReadToEnd();
+        var background = MinimizedEngineLaunch().Replace(original, "${1}/b");
+        if (background == original)
+            return null;
+
+        // Keep the copy beside the strategy so %~dp0 points to the same lists, DLLs and Lua scripts.
+        var path = Path.Combine(directory, $"zapretiks-{Guid.NewGuid():N}.cmd");
+        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using var writer = new StreamWriter(stream, Encoding.Latin1);
+            writer.Write(background);
+        }
+        catch
+        {
+            stream.Dispose();
+            RemoveBackgroundScript(path);
+            throw;
+        }
+        return path;
+    }
+
+    [GeneratedRegex("""^([ \t]*@?start[ \t]+"[^"\r\n]*"[ \t]+)/min(?=[ \t]+"(?:%BIN%|%~dp0bin\\)winws2?\.exe"(?:[ \t]|\r?$))""",
+        RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex MinimizedEngineLaunch();
+
+    private static void RemoveBackgroundScript(string? path)
+    {
+        if (path is null)
+            return;
+        try { File.Delete(path); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     // Attach at process creation. Even a batch that immediately uses START cannot escape the ownership check.
@@ -125,6 +176,7 @@ internal sealed class WindowsStrategyJob : IDisposable
     {
         job.Dispose();
         engine?.Dispose();
+        RemoveBackgroundScript(backgroundScript);
     }
 
     private static void Check(bool ok)

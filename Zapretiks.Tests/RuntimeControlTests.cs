@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using Zapretiks.Core;
 using Zapretiks.Infrastructure;
@@ -72,6 +73,35 @@ internal static class RuntimeControlTests
         await fixture.AssertNoEngine();
     }
 
+    public static async Task BackgroundZapret2()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var fixture = await Fixture.Create(zapret2: true);
+        using var control = fixture.NewController();
+        var installation = fixture.Installation;
+        var report = Path.Combine(installation.Directory, "bin", "console.txt");
+        var original = await File.ReadAllTextAsync(Path.Combine(installation.Directory, "general.bat"));
+        var start = await control.StartAsync(installation, "general.bat");
+        Check(start.Succeeded && installation.EngineFileName == "winws2.exe", start.Message);
+        var elapsed = Stopwatch.StartNew();
+        while (!File.Exists(report) && elapsed.Elapsed < TimeSpan.FromSeconds(4))
+            await Task.Delay(50);
+        Check(File.Exists(report), "The test engine did not report its console state.");
+        Check(await File.ReadAllTextAsync(report) == "background", "winws2 must run without a console window.");
+        var switched = await control.SwitchAsync(installation, "general (ALT).bat");
+        Check(switched.Succeeded && control.Current?.StrategyFile == "general (ALT).bat", switched.Message);
+        Check((await control.StopAsync()).Succeeded, "Stopping must end the background winws2 process.");
+        await fixture.AssertNoEngine();
+        Check(!Directory.EnumerateFiles(installation.Directory, "zapretiks-*.cmd").Any() &&
+            await File.ReadAllTextAsync(Path.Combine(installation.Directory, "general.bat")) == original,
+            "The original BAT must be preserved and temporary launchers removed.");
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern nint GetConsoleWindow();
+
+    internal static bool HasConsoleWindow() => GetConsoleWindow() != 0;
+
     private static void Check(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -80,23 +110,33 @@ internal static class RuntimeControlTests
     private sealed class Fixture(ZapretInstallation installation) : IDisposable
     {
         public ZapretInstallation Installation => installation;
-        public string Engine => Path.Combine(installation.Directory, "bin", "winws.exe");
+        public string Engine => Path.Combine(installation.Directory, "bin", installation.EngineFileName);
         private readonly FixtureInspector inspector = new();
         private readonly string commandLock = @"Local\Zapretiks.Fixture." + Guid.NewGuid().ToString("N");
         public FlowsealRuntimeController NewController() => new(inspector, false, commandLock);
 
-        public static async Task<Fixture> Create()
+        public static async Task<Fixture> Create(bool zapret2 = false)
         {
             var root = Directory.CreateTempSubdirectory("Zapretiks job (test) ").FullName;
             var bin = Directory.CreateDirectory(Path.Combine(root, "bin")).FullName;
             Directory.CreateDirectory(Path.Combine(root, "lists"));
+            var engine = zapret2 ? "winws2.exe" : "winws.exe";
+            if (zapret2)
+            {
+                var lua = Directory.CreateDirectory(Path.Combine(root, "lua")).FullName;
+                foreach (var script in new[] { "blobs.lua", "zapret-lib.lua", "zapret-antidpi.lua" })
+                    File.WriteAllText(Path.Combine(lua, script), "");
+                File.WriteAllText(Path.Combine(root, "service.bat"), "set \"LOCAL_VERSION=2.0.0\"");
+            }
             foreach (var name in new[] { "Zapretiks.Tests.dll", "Zapretiks.Tests.runtimeconfig.json", "Zapretiks.Tests.deps.json",
                 "Zapretiks.Core.dll", "Zapretiks.Infrastructure.dll", "Zapretiks.Tests.exe" })
-                File.Copy(Path.Combine(AppContext.BaseDirectory, name), Path.Combine(bin, name.EndsWith(".exe") ? "winws.exe" : name));
+                File.Copy(Path.Combine(AppContext.BaseDirectory, name), Path.Combine(bin, name.EndsWith(".exe") ? engine : name));
             foreach (var name in new[] { "WinDivert.dll", "WinDivert64.sys", "cygwin1.dll" })
                 File.WriteAllText(Path.Combine(bin, name), "");
             foreach (var name in new[] { "general.bat", "general (ALT).bat" })
-                File.WriteAllText(Path.Combine(root, name), "@start \"fixture\" /b \"%~dp0bin\\winws.exe\" --runtime-test-engine\r\n", Encoding.ASCII);
+                File.WriteAllText(Path.Combine(root, name), zapret2
+                    ? "set \"BIN=%~dp0bin\\\"\r\n@start \"zapret: %~n0\" /min \"%BIN%winws2.exe\" --runtime-test-engine --probe-console\r\n"
+                    : "@start \"fixture\" /b \"%~dp0bin\\winws.exe\" --runtime-test-engine\r\n", Encoding.ASCII);
             File.WriteAllText(Path.Combine(root, "general (broken).bat"), "@exit /b 1\r\n", Encoding.ASCII);
             return new(await new FlowsealInspector().InspectAsync(root));
         }

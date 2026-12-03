@@ -5,12 +5,15 @@
     <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/Zapretiks.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="CommunityCatalog.Smoke" />
     <Resource Include="Assets/Zapretiks.ico" />
+    <Resource Include="Assets/Fonts/*.ttf;Assets/Fonts/OFL.txt" />
+    <None Update="Assets/Fonts/OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../Zapretiks.Core/Zapretiks.Core.csproj" />
     <ProjectReference Include="../Zapretiks.Infrastructure/Zapretiks.Infrastructure.csproj" />
   </ItemGroup>

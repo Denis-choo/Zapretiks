@@ -21,6 +21,7 @@ internal sealed record ProfileRow(SolutionProfile Profile, bool IsInstalled, boo
     public string SourceLabel => Profile.Source;
     public bool IsDemo => Profile.IsDemo;
     public bool IsReference => IsDemo && Profile.ReportUrl is not null;
+    public bool IsCommunityPublication => Profile.Source == CommunityPublication.Source;
     public string ReferenceDateLabel => Profile.UpdatedAt.ToString("d MMMM yyyy");
     public string ReferenceNote => Profile.CompatibilityNotes;
     public string ReferenceLabel => Id switch
@@ -35,7 +36,8 @@ internal sealed record ProfileRow(SolutionProfile Profile, bool IsInstalled, boo
     };
     public ImageSource? Cover => (ImageSource?)SolutionCover.Decode(Profile.CoverImage)
         ?? (IsDemo && !IsReference ? DemoMarks.Value[Id] as ImageSource : null);
-    public string VerificationLabel => IsReference ? "На проверке" : IsDemo ? "Демо" : Profile.IsVerified ? "Проверено" : "Без проверки";
+    public string VerificationLabel => IsReference ? "На проверке" : IsDemo ? "Демо" : Profile.IsVerified ? "Проверено"
+        : IsCommunityPublication ? "Одобрено к публикации" : "Без проверки";
     public string ExampleExplanation => "Учебное решение. Его адреса используются только в примере.";
     public bool HasCompatibilityNotes => !IsDemo && !string.IsNullOrWhiteSpace(Profile.CompatibilityNotes);
     public string UpdatedLabel => Profile.UpdatedAt.ToString("d MMMM yyyy");

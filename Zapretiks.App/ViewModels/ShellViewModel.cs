@@ -7,6 +7,7 @@ internal sealed class ShellViewModel : ViewModel
 {
     private readonly Session session;
     private readonly CatalogViewModel catalog;
+    private readonly LibraryViewModel library;
     private readonly GamesViewModel games;
     private readonly (string Key, string Title, ViewModel Page)[] pages;
     private int currentPageIndex;
@@ -17,6 +18,10 @@ internal sealed class ShellViewModel : ViewModel
 
     public ShellViewModel(Session session, ICatalogService catalogService, IProfileTransfer transfer,
         IConfigurationPreview preview, ISteamScanner scanner)
+        : this(session, catalogService, transfer, preview, scanner, null) { }
+
+    public ShellViewModel(Session session, ICatalogService catalogService, IProfileTransfer transfer,
+        IConfigurationPreview preview, ISteamScanner scanner, ICommunityCatalog? community)
     {
         this.session = session;
         NavigateCommand = session.Command(parameter =>
@@ -35,7 +40,7 @@ internal sealed class ShellViewModel : ViewModel
         var openCatalog = session.Action(() => Navigate("Catalog"));
         DismissNoticeCommand = session.Action(() => Notice = null);
 
-        var library = new LibraryViewModel(session, transfer, preview, openCatalog);
+        library = new LibraryViewModel(session, transfer, preview, openCatalog, community);
         bool OpenLibraryForAction()
         {
             Navigate("Library");
@@ -61,7 +66,7 @@ internal sealed class ShellViewModel : ViewModel
             if (OpenLibraryForAction())
                 library.SelectedItem = library.Items.FirstOrDefault(row =>
                     string.Equals(row.Id, id, StringComparison.OrdinalIgnoreCase));
-        });
+        }, community);
         var browseFromHome = session.Action(() =>
         {
             if (session.State.Settings.ZapretDirectory is null)
@@ -110,7 +115,7 @@ internal sealed class ShellViewModel : ViewModel
     {
         await Task.WhenAll(session.InitializeAsync(), catalog.LoadAsync());
         initialized = true;
-        TryAutoScan();
+        LoadCurrentPage();
     }
 
     public bool TryNavigateAdjacent(int direction) =>
@@ -126,13 +131,18 @@ internal sealed class ShellViewModel : ViewModel
         Raise(nameof(SelectedPageKey));
         Raise(nameof(CurrentPage));
         Raise(nameof(PageTitle));
-        TryAutoScan();
+        LoadCurrentPage();
         return true;
     }
 
-    private void TryAutoScan()
+    private void LoadCurrentPage()
     {
-        if (initialized && SelectedPageKey == "Games" && session.State.Settings.AutoScanSteam)
+        if (!initialized) return;
+        if (SelectedPageKey == "Catalog")
+            catalog.LoadCommunityWhenOpened();
+        if (SelectedPageKey == "Library")
+            library.RefreshSubmissionsWhenOpened();
+        if (SelectedPageKey == "Games" && session.State.Settings.AutoScanSteam)
             games.ScanWhenOpened();
     }
 }

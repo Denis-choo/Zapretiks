@@ -62,14 +62,14 @@
                 <ControlTemplate TargetType="ListBoxItem">
                     <Grid Background="Transparent">
                         <Border x:Name="Row" Background="Transparent" Padding="{TemplateBinding Padding}"
-                                Margin="1,1,3,1" CornerRadius="7">
+                                Margin="1,1,3,1" CornerRadius="10">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
                         </Border>
                         <Border x:Name="SelectionMark" Background="{DynamicResource AccentBrush}"
                                 HorizontalAlignment="Left" Width="3" Margin="2,13,0,13" CornerRadius="1.5"
                                 Visibility="Collapsed" IsHitTestVisible="False" />
-                        <Border x:Name="KeyboardOutline" BorderBrush="{DynamicResource FocusBrush}" BorderThickness="1"
-                                Margin="1,1,3,1" CornerRadius="7"
+                        <Border x:Name="KeyboardOutline" BorderBrush="{DynamicResource FocusBrush}" BorderThickness="2"
+                                Margin="1,1,3,1" CornerRadius="10"
                                 Visibility="Collapsed" IsHitTestVisible="False" />
                     </Grid>
                     <ControlTemplate.Triggers>
@@ -119,7 +119,7 @@
     <DataTemplate x:Key="ProfileListRow">
         <StackPanel>
             <TextBlock Text="{Binding Title}" Foreground="{DynamicResource TextBrush}"
-                       FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                       FontSize="16" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
             <TextBlock Margin="0,3,0,0">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock" BasedOn="{StaticResource PageMetadata}">
@@ -214,6 +214,18 @@
                 <TextBlock Style="{DynamicResource PageTitleText}" Text="{Binding Title}" TextWrapping="Wrap"
                            FontSize="28" AutomationProperties.HeadingLevel="Level2" VerticalAlignment="Center" />
             </DockPanel>
+            <TextBlock Text="{Binding Author, StringFormat='Автор: {0}'}" TextWrapping="Wrap" Margin="0,4,0,0">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource PageMetadata}">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsCommunityPublication}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
             <TextBlock Style="{DynamicResource BodyText}" Text="{Binding Description}" FontSize="15"
                        LineHeight="23" TextWrapping="Wrap" Margin="0,9,0,16" />
             <Border Margin="0,0,0,14">

@@ -117,12 +117,31 @@
                                    AutomationProperties.HeadingLevel="Level1" Margin="0,0,0,24" />
                         <TextBlock Text="{DynamicResource Home.Integration}" Style="{StaticResource SectionTitleText}"
                                    AutomationProperties.HeadingLevel="Level2" />
-                        <TextBlock Text="{Binding IntegrationTitle}" Style="{StaticResource WorkspaceRowDetail}" Margin="0,11,0,0" />
+                        <TextBlock Text="{Binding IntegrationTitle}" Style="{StaticResource BodyText}" Margin="0,9,0,0" />
                         <TextBlock Text="{Binding FolderDisplay}" ToolTip="{Binding FolderDisplay}" TextTrimming="CharacterEllipsis"
-                                   Style="{StaticResource CaptionText}" Margin="0,6,0,0" />
+                                   Margin="0,6,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding UsesBundledFlowseal}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                         <WrapPanel Margin="0,15,0,0">
-                            <Button Content="{DynamicResource Home.ChangeFolder}" Command="{Binding ChooseFolderCommand}"
-                                    Style="{StaticResource SecondaryButton}" Margin="0,0,6,6" />
+                            <Button Content="{DynamicResource Home.ChangeFolder}" Command="{Binding ChooseFolderCommand}" Margin="0,0,6,6">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding UsesBundledFlowseal}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
                             <Button Content="{DynamicResource Home.IntegrationSettings}" Command="{Binding OpenSettingsCommand}"
                                     Style="{StaticResource GhostButton}" Margin="0,0,0,6" />
                         </WrapPanel>
@@ -173,57 +192,82 @@
                     <StackPanel Style="{StaticResource WelcomeContent}">
                         <TextBlock Text="{DynamicResource Home.SetupTitle}" Style="{StaticResource SectionTitleText}"
                                    AutomationProperties.HeadingLevel="Level2" />
-                        <TextBlock Text="{DynamicResource Home.SetupNote}" Style="{StaticResource BodyText}" Margin="0,13,0,0" />
-                        <Button Content="{DynamicResource Home.ConnectFolder}" Command="{Binding ChooseFolderCommand}"
+                        <TextBlock Text="{Binding SetupNote}" Style="{StaticResource BodyText}" Margin="0,13,0,0"
+                                   AutomationProperties.LiveSetting="Polite" />
+                        <Button Content="{Binding SetupButtonText}" Command="{Binding SetupCommand}"
                                 Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,20,0,0" />
                     </StackPanel>
 
-                    <StackPanel Style="{StaticResource ConfiguredContent}">
-                        <TextBlock Text="{DynamicResource Home.Runtime}" Style="{StaticResource SectionTitleText}"
-                                   AutomationProperties.HeadingLevel="Level2" Margin="0,0,0,16" />
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Ellipse Style="{StaticResource RuntimeIndicator}" />
-                            <TextBlock Grid.Column="1" Text="{Binding StatusText}" Foreground="{StaticResource TextBrush}"
-                                       AutomationProperties.LiveSetting="Polite" FontFamily="{StaticResource DisplayFont}"
-                                       FontSize="28" FontWeight="Bold" LineHeight="35" TextWrapping="Wrap" />
-                        </Grid>
-                        <TextBlock Text="{Binding StatusDetail}" Style="{StaticResource BodyText}" Margin="18,8,0,0" />
-                        <TextBlock Text="{DynamicResource Home.Strategy}" Style="{StaticResource WorkspaceRowTitle}"
-                                   Margin="0,24,0,0" />
-                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StrategyPickerTemplate}"
-                                        HorizontalContentAlignment="Stretch" Margin="0,8,0,0" />
-                        <WrapPanel Margin="0,14,0,0">
-                            <Button Content="Запустить zapret" Command="{Binding StartCommand}" Margin="0,0,8,6">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+                    <Border Background="{StaticResource RuntimePanelBrush}" BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="16" Padding="20,18">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasConfiguredFolder}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <StackPanel>
+                            <TextBlock Text="{DynamicResource Home.Runtime}" Style="{StaticResource SectionTitleText}"
+                                       AutomationProperties.HeadingLevel="Level2" Margin="0,0,0,12" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Ellipse Style="{StaticResource RuntimeIndicator}" />
+                                <TextBlock Grid.Column="1" Text="{Binding StatusText}" Foreground="{StaticResource TextBrush}"
+                                           AutomationProperties.LiveSetting="Polite" FontFamily="{StaticResource DisplayFont}"
+                                           FontSize="29" FontWeight="Bold" LineHeight="35" TextWrapping="Wrap" />
+                            </Grid>
+                            <TextBlock Text="{Binding StatusDetail}" Margin="18,8,0,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HasManagedRun}" Value="True">
+                                            <Trigger Property="Text" Value="">
                                                 <Setter Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
+                                            </Trigger>
                                         </Style.Triggers>
                                     </Style>
-                                </Button.Style>
-                            </Button>
-                            <Button Content="Сменить стратегию" Command="{Binding SwitchCommand}"
-                                    Visibility="{Binding ShowSwitch, Converter={StaticResource BooleanVisibility}}"
-                                    Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
-                            <Button Content="Остановить zapret" Command="{Binding StopCommand}"
-                                    Visibility="{Binding HasManagedRun, Converter={StaticResource BooleanVisibility}}"
-                                    Style="{StaticResource SecondaryButton}" Margin="0,0,8,6" />
-                            <Button Content="Перезапустить zapret" Command="{Binding RestartCommand}"
-                                    Visibility="{Binding HasManagedRun, Converter={StaticResource BooleanVisibility}}"
-                                    Style="{StaticResource GhostButton}" Margin="0,0,8,6" />
-                        </WrapPanel>
-                        <WrapPanel Margin="0,10,0,0">
-                            <Button Content="{DynamicResource Home.RefreshStatus}" Command="{Binding RefreshStatusCommand}"
-                                    Style="{StaticResource GhostButton}" Margin="0,0,8,0" />
-                            <TextBlock Text="{Binding StatusCheckedAt}" Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
-                        </WrapPanel>
-                    </StackPanel>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{DynamicResource Home.Strategy}" Style="{StaticResource WorkspaceRowTitle}"
+                                       Margin="0,20,0,0" />
+                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StrategyPickerTemplate}"
+                                            HorizontalContentAlignment="Stretch" Margin="0,8,0,0" />
+                            <Grid Margin="0,15,0,0">
+                                <Button Content="Запустить zapret" Command="{Binding StartCommand}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource RuntimeStartButton}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasManagedRun}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button Content="Остановить zapret" Command="{Binding StopCommand}"
+                                        Visibility="{Binding HasManagedRun, Converter={StaticResource BooleanVisibility}}"
+                                        Style="{StaticResource RuntimeStopButton}" />
+                            </Grid>
+                            <WrapPanel Margin="0,8,0,0" Visibility="{Binding HasManagedRun, Converter={StaticResource BooleanVisibility}}">
+                                <Button Content="Сменить стратегию" Command="{Binding SwitchCommand}"
+                                        Visibility="{Binding ShowSwitch, Converter={StaticResource BooleanVisibility}}"
+                                        Style="{StaticResource SecondaryButton}" Margin="0,0,7,5" />
+                                <Button Content="Перезапустить zapret" Command="{Binding RestartCommand}"
+                                        Style="{StaticResource GhostButton}" Margin="0,0,0,5" />
+                            </WrapPanel>
+                            <WrapPanel Margin="0,8,0,-4">
+                                <Button Content="{DynamicResource Home.RefreshStatus}" Command="{Binding RefreshStatusCommand}"
+                                        Style="{StaticResource GhostButton}" Margin="0,0,8,0" />
+                                <TextBlock Text="{Binding StatusCheckedAt}" Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
         </Border>

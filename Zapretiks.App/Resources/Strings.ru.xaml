@@ -15,20 +15,19 @@
     <sys:String x:Key="Shell.Close">Закрыть</sys:String>
     <sys:String x:Key="Shell.Dismiss">Закрыть уведомление</sys:String>
 
-    <sys:String x:Key="Onboarding.Title">Какую папку выбрать?</sys:String>
-    <sys:String x:Key="Onboarding.Body">Распакуйте сборку Flowseal и выберите папку, где находятся bin, lists и general.bat. Из этой папки Zapretiks запускает стратегию и использует списки адресов.</sys:String>
+    <sys:String x:Key="Onboarding.Title">Как подключить свою сборку?</sys:String>
+    <sys:String x:Key="Onboarding.Body">Zapretiks уже содержит Flowseal. Если хотите использовать свою сборку, выберите распакованную папку, в которой лежат bin, lists и general.bat.</sys:String>
     <sys:String x:Key="Onboarding.Skip">Закрыть</sys:String>
     <sys:String x:Key="Common.ChooseFolder">Выбрать папку</sys:String>
 
     <sys:String x:Key="Home.Title">Обзор</sys:String>
-    <sys:String x:Key="Home.ConnectFolder">Выбрать папку</sys:String>
     <sys:String x:Key="Home.ChangeFolder">Сменить папку</sys:String>
     <sys:String x:Key="Home.Strategy">Стратегия</sys:String>
     <sys:String x:Key="Home.StrategyNote">Файл запуска из подключённой папки Flowseal.</sys:String>
     <sys:String x:Key="Home.Runtime">Работа zapret</sys:String>
     <sys:String x:Key="Home.RefreshStatus">Обновить статус</sys:String>
     <sys:String x:Key="Home.CheckingStatus">Проверка…</sys:String>
-    <sys:String x:Key="Home.Integration">Папка zapret</sys:String>
+    <sys:String x:Key="Home.Integration">Сборка zapret</sys:String>
     <sys:String x:Key="Home.IntegrationSettings">Настройки сборки</sys:String>
     <sys:String x:Key="Home.Profiles">Решения</sys:String>
     <sys:String x:Key="Home.Library">Мои решения</sys:String>
@@ -47,7 +46,6 @@
     <sys:String x:Key="Home.ReturningTitle">Ваши решения</sys:String>
     <sys:String x:Key="Home.ReturningNote">Откройте сохранённые решения или создайте своё.</sys:String>
     <sys:String x:Key="Home.SetupTitle">Подключение zapret</sys:String>
-    <sys:String x:Key="Home.SetupNote">Выберите папку распакованной сборки Flowseal, чтобы запускать zapret и устанавливать решения.</sys:String>
 
     <sys:String x:Key="Settings.Title">Настройки</sys:String>
     <sys:String x:Key="Settings.Integration">Сборка Flowseal</sys:String>
@@ -62,7 +60,7 @@
     <sys:String x:Key="Settings.Behavior">Игры Steam</sys:String>
     <sys:String x:Key="Settings.AutoScan">Искать игры Steam при открытии раздела</sys:String>
     <sys:String x:Key="Settings.Onboarding">Мастер подключения</sys:String>
-    <sys:String x:Key="Settings.ShowOnboarding">Какую папку выбрать?</sys:String>
+    <sys:String x:Key="Settings.ShowOnboarding">Как подключить свою сборку?</sys:String>
     <sys:String x:Key="Settings.LocalData">Локальные данные</sys:String>
     <sys:String x:Key="Settings.StoragePath">Папка хранения решений</sys:String>
     <sys:String x:Key="Settings.OpenData">Открыть папку данных</sys:String>

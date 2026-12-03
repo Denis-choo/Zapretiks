@@ -11,6 +11,7 @@ public sealed record ZapretInstallation(
 {
     public bool HasServiceScript { get; init; }
     public bool HasLists { get; init; }
+    public string EngineFileName { get; init; } = "winws.exe";
 }
 
 public sealed record ConfigurationFilePlan(

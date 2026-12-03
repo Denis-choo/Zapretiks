@@ -1,5 +1,6 @@
 using System.Text;
 using System.IO;
+using System.Net.Http;
 using System.Windows.Input;
 using Zapretiks.Core;
 
@@ -10,6 +11,7 @@ internal sealed class LibraryViewModel : ViewModel
     private readonly Session session;
     private readonly IProfileTransfer transfer;
     private readonly IConfigurationPreview preview;
+    private readonly ICommunityCatalog? community;
     private IReadOnlyList<ProfileRow> items = [];
     private ProfileRow? selectedItem;
     private string? statusMessage;
@@ -23,12 +25,23 @@ internal sealed class LibraryViewModel : ViewModel
     private bool isSaving;
     private bool previewRequested;
     private bool workingWithFiles;
+    private string? submissionMessage;
+    private bool isSubmitting;
+    private bool isRefreshingSubmissions;
+    private Dictionary<string, AuthorSubmission> submissions = new(StringComparer.OrdinalIgnoreCase);
+    private bool hasSubmissionList;
+    private string? submissionRefreshNotice;
 
     public LibraryViewModel(Session session, IProfileTransfer transfer, IConfigurationPreview preview, ICommand openCatalog)
+        : this(session, transfer, preview, openCatalog, null) { }
+
+    public LibraryViewModel(Session session, IProfileTransfer transfer, IConfigurationPreview preview, ICommand openCatalog,
+        ICommunityCatalog? community)
     {
         this.session = session;
         this.transfer = transfer;
         this.preview = preview;
+        this.community = community;
         OpenCatalogCommand = openCatalog;
         ToggleCommand = session.Command(parameter => ChangeProfileAsync(parameter, remove: false), CanChange);
         RemoveCommand = session.Command(parameter => ChangeProfileAsync(parameter, remove: true), CanChange);
@@ -58,6 +71,9 @@ internal sealed class LibraryViewModel : ViewModel
             () => session.CanSave && IsBrowsing);
         EditCommand = session.Command(() => OpenEditor(new ProfileEditorViewModel(SelectedItem!.Profile, session.Dialogs)),
             () => session.CanSave && IsBrowsing && CanEditSelected);
+        SubmitCommand = session.Command(SubmitAsync, () => IsBrowsing && CanSubmitSelected && !isRefreshingSubmissions && !isSubmitting);
+        RefreshSubmissionsCommand = session.Command(RefreshSubmissionsAsync, () =>
+            community?.CanSubmit == true && !isRefreshingSubmissions && !isSubmitting);
         SaveEditorCommand = session.Command(SaveEditorAsync, () => Editor is { IsReadingCover: false } && !IsSaving);
         CancelEditorCommand = session.Command(CancelEditorAsync, () => Editor is { IsReadingCover: false } && !IsSaving);
         session.Changed += Refresh;
@@ -82,6 +98,7 @@ internal sealed class LibraryViewModel : ViewModel
             {
                 previewRequested = value is null;
                 Raise(nameof(CanEditSelected));
+                UpdateSubmissionSelection();
                 Raise(nameof(HasSelectedProfile));
                 Raise(nameof(ShowPreview));
             }
@@ -91,6 +108,29 @@ internal sealed class LibraryViewModel : ViewModel
     public bool IsEditing => Editor is not null;
     public bool IsBrowsing => !IsEditing;
     public bool CanEditSelected => SelectedItem is { } row && ProfileEditorViewModel.CanEdit(row.Profile);
+    public bool CanSubmitSelected => community?.CanSubmit == true && IsOwnSolution;
+    public bool NeedsAuthorAccess => community is { CanSubmit: false } && IsOwnSolution;
+    private bool IsOwnSolution => SelectedItem?.Profile is
+        { Source: ProfileEditorViewModel.LocalSource, IsDemo: false, IsVerified: false, ReportUrl: null } profile
+        && CommunityPublication.HasAddresses(profile);
+    public string? SubmissionMessage { get => submissionMessage; private set => Set(ref submissionMessage, value); }
+    public string? SubmissionRefreshNotice
+    {
+        get => submissionRefreshNotice;
+        private set => Set(ref submissionRefreshNotice, value);
+    }
+    private AuthorSubmission? SelectedSubmission => SelectedItem is { } row ? submissions.GetValueOrDefault(row.Id) : null;
+    public SubmissionStatus? LatestSubmissionStatus => SelectedSubmission?.Status;
+    public string? RejectionReason => SelectedSubmission?.RejectionReason;
+    public string SubmissionStatusText => LatestSubmissionStatus switch
+    {
+        SubmissionStatus.Pending => "На проверке",
+        SubmissionStatus.Approved => "Опубликовано",
+        SubmissionStatus.Rejected => "Отклонено",
+        _ when isRefreshingSubmissions => "Проверяем статус…",
+        _ when hasSubmissionList => "Ещё не отправлено",
+        _ => "Статус недоступен"
+    };
     public string? EditorError { get => editorError; private set => Set(ref editorError, value); }
     public bool IsSaving { get => isSaving; private set { if (Set(ref isSaving, value)) Raise(nameof(IsEditorEnabled)); } }
     public bool IsEditorEnabled => !IsSaving;
@@ -145,10 +185,107 @@ internal sealed class LibraryViewModel : ViewModel
     public ICommand OpenCatalogCommand { get; }
     public ICommand CreateCommand { get; }
     public ICommand EditCommand { get; }
+    public ICommand RefreshSubmissionsCommand { get; }
+    public ICommand SubmitCommand { get; }
     public ICommand SaveEditorCommand { get; }
     public ICommand CancelEditorCommand { get; }
 
     private bool CanChange(object? parameter) => session.CanSave && IsBrowsing && (parameter is ProfileRow || SelectedItem is not null);
+
+    public void RefreshSubmissionsWhenOpened()
+    {
+        if (RefreshSubmissionsCommand.CanExecute(null))
+            RefreshSubmissionsCommand.Execute(null);
+    }
+
+    private async Task RefreshSubmissionsAsync()
+    {
+        if (community?.CanSubmit != true || isRefreshingSubmissions)
+            return;
+        isRefreshingSubmissions = true;
+        SubmissionRefreshNotice = submissions.Count == 0 ? null : "Обновляем статус…";
+        RaiseSubmissionStatus();
+        try
+        {
+            var rows = await community.LoadMySubmissionsAsync();
+            submissions = rows.ToDictionary(row => row.LocalId, StringComparer.OrdinalIgnoreCase);
+            hasSubmissionList = true;
+            SubmissionRefreshNotice = null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            submissions.Clear();
+            hasSubmissionList = false;
+            SubmissionRefreshNotice = "Сервер отклонил ключ автора.";
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or HttpRequestException or OperationCanceledException)
+        {
+            SubmissionRefreshNotice = !hasSubmissionList && submissions.Count == 0
+                ? "Не удалось загрузить статус. Попробуйте обновить его."
+                : "Сервер недоступен. Показан последний полученный статус.";
+        }
+        finally
+        {
+            isRefreshingSubmissions = false;
+            RaiseSubmissionStatus();
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (community is null || !CanSubmitSelected || SelectedItem is not { Profile: var profile }) return;
+        isSubmitting = true;
+        SubmissionMessage = "Отправляем решение…";
+        string message;
+        try
+        {
+            var status = await community.SubmitAsync(profile);
+            submissions[profile.Id] = new(profile.Id, status, null);
+            message = status switch
+            {
+                SubmissionStatus.Pending => "Решение отправлено на проверку.",
+                SubmissionStatus.Approved => "Эта редакция уже опубликована.",
+                SubmissionStatus.Rejected => "Исправьте решение и отправьте его ещё раз.",
+                _ => throw new InvalidDataException("Неизвестный статус заявки.")
+            };
+            await RefreshSubmissionsAsync();
+        }
+        catch (Exception error)
+        {
+            message = error switch
+            {
+                UnauthorizedAccessException => "Сервер отклонил ключ автора. Проверьте ключ и попробуйте ещё раз.",
+                InvalidDataException or InvalidOperationException => error.Message,
+                _ => "Не удалось отправить решение. Проверьте соединение с сервером и попробуйте ещё раз."
+            };
+        }
+        finally
+        {
+            isSubmitting = false;
+            CommandManager.InvalidateRequerySuggested();
+        }
+
+        if (SelectedItem?.Profile == profile)
+            SubmissionMessage = message;
+        else
+            session.Notify($"«{profile.Name}». {message}");
+    }
+
+    private void UpdateSubmissionSelection()
+    {
+        SubmissionMessage = null;
+        Raise(nameof(CanSubmitSelected));
+        Raise(nameof(NeedsAuthorAccess));
+        RaiseSubmissionStatus();
+    }
+
+    private void RaiseSubmissionStatus()
+    {
+        Raise(nameof(SubmissionStatusText));
+        Raise(nameof(LatestSubmissionStatus));
+        Raise(nameof(RejectionReason));
+        CommandManager.InvalidateRequerySuggested();
+    }
 
     private Task OpenEditor(ProfileEditorViewModel draft)
     {
@@ -382,6 +519,7 @@ internal sealed class LibraryViewModel : ViewModel
             previewRequested = preservePreview;
             Raise(nameof(SelectedItem));
             Raise(nameof(CanEditSelected));
+            UpdateSubmissionSelection();
             Raise(nameof(HasSelectedProfile));
             Raise(nameof(ShowPreview));
             Raise(nameof(CalculationProfileCount));

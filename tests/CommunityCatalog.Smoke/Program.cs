@@ -1,0 +1,226 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Zapretiks.App;
+using Zapretiks.App.ViewModels;
+using Zapretiks.Core;
+using Zapretiks.Infrastructure;
+
+internal static partial class Program
+{
+    private const string Address = "matchmaking.example.test";
+    private const string QueuePath = "api/moderation/submissions";
+    private sealed record PendingItem(string Id);
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        if (args.Length != 1 || !File.Exists(args[0]))
+        {
+            Console.Error.WriteLine("Укажите путь к собранному Zapretiks.CatalogServer.dll.");
+            return 2;
+        }
+        var serverDll = Path.GetFullPath(args[0]);
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        var exit = 1;
+        dispatcher.BeginInvoke(async () =>
+        {
+            var temp = Directory.CreateTempSubdirectory("zapretiks-catalog-");
+            try
+            {
+                await RunAsync(serverDll, temp.FullName);
+                exit = 0;
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); }
+            finally
+            {
+                dispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
+                temp.Delete(recursive: true);
+            }
+        });
+        Dispatcher.Run();
+        return exit;
+    }
+
+    private static async Task RunAsync(string serverDll, string temp)
+    {
+        using var server = new TestServer(serverDll, Path.Combine(temp, "server"));
+        await server.StartAsync();
+        using var authorHttp = Http(server.Address);
+        using var readerHttp = Http(server.Address);
+        using var moderator = Http(server.Address);
+        moderator.DefaultRequestHeaders.Authorization = new("Bearer", server.ModeratorKey);
+        using var authorityCheck = new HttpRequestMessage(HttpMethod.Get, QueuePath);
+        authorityCheck.Headers.Authorization = new AuthenticationHeaderValue("Bearer", server.AuthorKey);
+        using var authorQueue = await authorHttp.SendAsync(authorityCheck);
+        using var publicQueue = await readerHttp.GetAsync(QueuePath);
+        Check(Denied(authorQueue) && Denied(publicQueue), "Очередь модерации раскрыта автору или анонимному клиенту.");
+
+        var authorApi = new CommunityCatalogClient(authorHttp, server.AuthorKey);
+        var readerApi = new CommunityCatalogClient(readerHttp);
+        var authorShell = await OpenAsync(new JsonUserStore(Path.Combine(temp, "author")), authorApi);
+        var readerStore = new JsonUserStore(Path.Combine(temp, "reader"));
+        var fixture = new BundledFlowseal(readerStore.DataDirectory, new FlowsealInspector()).InstallDirectory;
+        var readerShell = await OpenAsync(readerStore, readerApi);
+        var catalog = Page<CatalogViewModel>(readerShell, "Catalog");
+        await Until(() => !catalog.IsRefreshingCommunity, "первая загрузка каталога");
+        var author = Page<LibraryViewModel>(authorShell, "Library");
+        Execute(author.CreateCommand);
+        var editor = author.Editor!;
+        editor.Name = "Соединение с тестовым сервером";
+        editor.Author = "Локальная подпись";
+        editor.IncludeDomainsText = Address;
+        Execute(author.SaveEditorCommand);
+        await Until(() => author.SelectedItem is not null && author.IsBrowsing, "сохранение черновика");
+        var draft = author.SelectedItem!.Profile;
+        await Until(() => author.SubmitCommand.CanExecute(null), "начальная проверка статуса");
+        Execute(author.SubmitCommand);
+        await Until(() => !string.IsNullOrEmpty(author.SubmissionMessage) && author.SubmitCommand.CanExecute(null), "отправка из библиотеки");
+        var message = author.SubmissionMessage!;
+        Check(message.Contains("на проверку", StringComparison.OrdinalIgnoreCase) &&
+            author.LatestSubmissionStatus == SubmissionStatus.Pending, message);
+
+        using var anonymousPost = await readerHttp.PostAsJsonAsync("api/submissions", draft);
+        Check(Denied(anonymousPost), "Анонимная отправка принята.");
+        var first = (await moderator.GetFromJsonAsync<PendingItem[]>(QueuePath))!.Single();
+        Check(await authorApi.SubmitAsync(draft) == SubmissionStatus.Pending &&
+            (await moderator.GetFromJsonAsync<PendingItem[]>(QueuePath))!.Single().Id == first.Id,
+            "Повтор должен вернуть статус ранее созданной заявки.");
+        await catalog.RefreshCommunityAsync();
+        Check(!catalog.Items.Any(r => r.Title == draft.Name), "Черновик виден читателю до проверки.");
+        const string feedback = "Уточните, как проверить подключение.";
+        using var rejected = await moderator.PostAsJsonAsync($"{QueuePath}/{first.Id}/reject", new { reason = feedback });
+        rejected.EnsureSuccessStatusCode();
+        Execute(author.RefreshSubmissionsCommand);
+        await Until(() => author.LatestSubmissionStatus == SubmissionStatus.Rejected, "обновление статуса заявки");
+        Check(author.RejectionReason == feedback, "Автор должен видеть пояснение в своей библиотеке.");
+        Check(await authorApi.SubmitAsync(draft) == SubmissionStatus.Rejected, "Отклонённый повтор должен сохранить результат проверки.");
+        Check((await readerApi.LoadPublishedAsync()).Count == 0, "Отклонённое решение попало в каталог.");
+        Console.WriteLine("PASS Автор увидел статус и пояснение модератора. Заявка осталась закрытой для читателя.");
+
+        Execute(author.EditCommand);
+        author.Editor!.Description = "Проверка игрового адреса на тестовой сборке.";
+        Execute(author.SaveEditorCommand);
+        await Until(() => author.IsBrowsing, "сохранение исправлений");
+        var revision = author.SelectedItem!.Profile;
+        Check(await authorApi.SubmitAsync(revision) == SubmissionStatus.Pending, "Исправленная версия должна вернуться на проверку.");
+        var second = (await moderator.GetFromJsonAsync<PendingItem[]>(QueuePath))!.Single();
+        await DecideAsync(moderator, second.Id, "approve");
+        Check(await authorApi.SubmitAsync(revision) == SubmissionStatus.Approved, "Повтор изменил статус публикации.");
+        Execute(author.RefreshSubmissionsCommand);
+        await Until(() => author.LatestSubmissionStatus == SubmissionStatus.Approved, "статус одобренной заявки");
+        Check(author.RejectionReason is null, "У одобренной редакции осталась причина прежнего отказа.");
+        server.Dispose();
+        await server.StartAsync();
+        Execute(catalog.RefreshCommunityCommand);
+        await Until(() => catalog.Items.Any(r => r.Title == draft.Name), "карточка одобренной версии");
+        var card = catalog.Items.Single(r => r.Title == draft.Name);
+        Check(card.Id != draft.Id && card.Author == "Автор проверки" && !card.Profile.IsVerified &&
+            card.Profile.Description == revision.Description, "Проверьте идентификатор, подпись автора, версию и статус карточки.");
+        Console.WriteLine("PASS Исправленная версия появилась после одобрения и перезапуска сервера.");
+
+        Execute(catalog.InstallCommand, card);
+        var reader = Page<LibraryViewModel>(readerShell, "Library");
+        await Until(() => reader.Items.Any(r => r.Id == card.Id), "сохранение в библиотеку читателя");
+        var saved = (await readerStore.LoadAsync()).Profiles.Single();
+        Check(!saved.IsEnabled && saved.Profile.Id == card.Id, "Сохранение карточки немедленно включило решение.");
+        reader.SelectedItem = reader.Items.Single();
+        Check(!reader.SubmitCommand.CanExecute(null), "Анонимный читатель может отправить чужую карточку.");
+        Execute(reader.ToggleCommand, reader.SelectedItem);
+        await Until(() => reader.CalculationProfileCount == 1, "выбор решения для предпросмотра");
+        Execute(reader.ReviewChangesCommand);
+        await Until(() => reader.PreviewPlan is not null, "построение предпросмотра");
+        var hosts = reader.PreviewPlan!.Files.Single(f => f.FileName == "list-general-user.txt");
+        var hostsFile = Path.Combine(fixture, "lists", hosts.FileName);
+        Check(hosts.Additions.SequenceEqual([Address]) && !File.Exists(hostsFile),
+            "Предпросмотр должен предлагать точное изменение и сохранять файлы без записи.");
+        Execute(reader.ApplyCommand);
+        await Until(() => reader.UndoCommand.CanExecute(null), "применение решения к встроенной сборке");
+        Check((await File.ReadAllLinesAsync(hostsFile)).Contains(Address), "Адрес не появился в списках встроенной сборки.");
+        Execute(reader.UndoCommand);
+        await Until(() => reader.PreviewPlan is { CanApply: true, CanUndo: false }, "откат изменений");
+        Check(!File.Exists(hostsFile), "Откат должен восстановить исходное отсутствие файла.");
+        Console.WriteLine("PASS Читатель сохранил решение, проверил адрес, применил его к встроенному Flowseal и откатил запись.");
+
+        var update = revision with { Version = "2.0.0", IncludeDomains = ["next.example.test"] };
+        Check(await authorApi.SubmitAsync(update) == SubmissionStatus.Pending, "Обновление должно пройти отдельную проверку.");
+        var pendingUpdate = (await moderator.GetFromJsonAsync<PendingItem[]>(QueuePath))!.Single();
+        var previous = (await readerApi.LoadPublishedAsync()).Single();
+        Check(previous.Id == card.Id && previous.IncludeDomains.SequenceEqual([Address]), "Новая заявка вытеснила опубликованную версию.");
+        await DecideAsync(moderator, pendingUpdate.Id, "reject");
+        Check((await readerApi.LoadPublishedAsync()).Single().Version == revision.Version, "Отклонение обновления сняло исходную публикацию.");
+        update = update with { Description = "Уточнено назначение второго адреса." };
+        Check(await authorApi.SubmitAsync(update) == SubmissionStatus.Pending, "Исправленное обновление не отправлено на проверку.");
+        pendingUpdate = (await moderator.GetFromJsonAsync<PendingItem[]>(QueuePath))!.Single();
+        await DecideAsync(moderator, pendingUpdate.Id, "approve");
+        await catalog.RefreshCommunityAsync();
+        var updatedCard = catalog.Items.Single(r => r.Id == card.Id);
+        Check(updatedCard.Profile.Version == update.Version && updatedCard.Profile.IncludeDomains.SequenceEqual(update.IncludeDomains)
+            && (await readerStore.LoadAsync()).Profiles.Single().Profile.IncludeDomains.SequenceEqual([Address]),
+            "Одобренное обновление должно изменить ту же карточку и сохранить локальный выбор читателя.");
+        Console.WriteLine("PASS Проверка и отклонение обновления сохранили прежнюю публикацию. Одобрение обновило ту же карточку.");
+
+        await CheckServerAdministrationAsync(server, temp, update);
+        server.Dispose();
+        var offlineShell = await OpenAsync(readerStore, readerApi);
+        var offlineCatalog = Page<CatalogViewModel>(offlineShell, "Catalog");
+        await Until(() => !offlineCatalog.IsRefreshingCommunity, "офлайн-каталог");
+        Check(offlineCatalog.Items.Any(r => r.IsDemo) && Page<LibraryViewModel>(offlineShell, "Library").Items.Single().Id == card.Id,
+            "При отключённом сервере недоступны локальные примеры или библиотека.");
+        Console.WriteLine("PASS Встроенные карточки и сохранённая библиотека доступны после перезапуска клиента офлайн.");
+    }
+
+    private static async Task<ShellViewModel> OpenAsync(JsonUserStore store, ICommunityCatalog api)
+    {
+        var inspector = new FlowsealInspector();
+        var session = new Session(store, inspector, new DesktopDialogs(), new LocalLog(store.DataDirectory),
+            new FlowsealRuntimeInspector(), new FlowsealRuntimeController(), new BundledFlowseal(store.DataDirectory, inspector));
+        var shell = new ShellViewModel(session, new EmbeddedCatalogService(), new JsonProfileTransfer(),
+            new FlowsealConfigurationEditor(store.DataDirectory), new SteamScanner(), api);
+        await shell.InitializeAsync();
+        return shell;
+    }
+
+    private static T Page<T>(ShellViewModel shell, string name) where T : ViewModel
+    {
+        Execute(shell.NavigateCommand, name);
+        return (T)shell.CurrentPage;
+    }
+
+    private static void Execute(ICommand command, object? parameter = null)
+    {
+        Check(command.CanExecute(parameter), "Ожидаемое действие недоступно в клиенте.");
+        command.Execute(parameter);
+    }
+
+    private static HttpClient Http(Uri address) => new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
+        { BaseAddress = address, Timeout = TimeSpan.FromSeconds(4) };
+
+    private static bool Denied(HttpResponseMessage result) => result.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
+
+    private static async Task DecideAsync(HttpClient client, string id, string action)
+    {
+        using var response = await client.PostAsync($"{QueuePath}/{id}/{action}", null);
+        response.EnsureSuccessStatusCode();
+    }
+
+    private static async Task Until(Func<bool> satisfied, string stage)
+    {
+        var time = Stopwatch.StartNew();
+        while (!satisfied())
+        {
+            if (time.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException(stage);
+            await Task.Delay(20);
+        }
+    }
+
+    private static void Check(bool result, string message)
+    {
+        if (!result) throw new InvalidOperationException(message);
+    }
+}

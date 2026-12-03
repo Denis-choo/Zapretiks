@@ -1,6 +1,8 @@
 <Solution>
   <Project Path="Zapretiks.App/Zapretiks.App.csproj" />
+  <Project Path="Zapretiks.CatalogServer/Zapretiks.CatalogServer.csproj" />
   <Project Path="Zapretiks.Core/Zapretiks.Core.csproj" />
   <Project Path="Zapretiks.Infrastructure/Zapretiks.Infrastructure.csproj" />
   <Project Path="Zapretiks.Tests/Zapretiks.Tests.csproj" />
+  <Project Path="tests/CommunityCatalog.Smoke/CommunityCatalog.Smoke.csproj" />
 </Solution>

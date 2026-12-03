@@ -45,8 +45,8 @@
             </Style>
             <LinearGradientBrush x:Key="CoverFade" StartPoint="0,0" EndPoint="0,1">
                 <GradientStop Color="#00000000" Offset="0" />
-                <GradientStop Color="#C6000000" Offset="0.37" />
-                <GradientStop Color="#FF000000" Offset="0.85" />
+                <GradientStop Color="#6C000000" Offset="0.32" />
+                <GradientStop Color="#FF000000" Offset="0.94" />
             </LinearGradientBrush>
             <Style x:Key="CatalogCardItem" TargetType="ListBoxItem">
                 <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
@@ -61,13 +61,13 @@
                     <Setter.Value>
                         <ControlTemplate TargetType="ListBoxItem">
                             <Grid>
-                                <Border Background="{TemplateBinding Background}" CornerRadius="9" Padding="1">
+                                <Border Background="{TemplateBinding Background}" CornerRadius="13" Padding="1">
                                     <ContentPresenter />
                                 </Border>
                                 <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
-                                        CornerRadius="9" IsHitTestVisible="False" />
+                                        CornerRadius="13" IsHitTestVisible="False" />
                                 <Border x:Name="KeyboardOutline" BorderBrush="{DynamicResource FocusBrush}"
-                                        BorderThickness="1" CornerRadius="6" Margin="3"
+                                        BorderThickness="2" CornerRadius="10" Margin="3"
                                         IsHitTestVisible="False" Visibility="Collapsed" />
                             </Grid>
                             <ControlTemplate.Triggers>
@@ -100,22 +100,23 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <Grid x:Name="CardHeader" Height="102" ClipToBounds="True">
-                        <Border x:Name="CoverTint" Background="{DynamicResource WarmSurfaceBrush}" CornerRadius="8,8,0,0" />
+                        <Border x:Name="CoverTint" Background="{DynamicResource WarmSurfaceBrush}" CornerRadius="12,12,0,0" />
                         <Image x:Name="CoverImage" Source="{Binding Cover}" Stretch="Uniform" Margin="10,7,10,19"
                                RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False" />
-                        <Border x:Name="ReferenceMark" Width="60" Height="60" CornerRadius="12"
-                                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,9,0,0"
+                        <Border x:Name="ReferenceMark" Width="42" Height="42" CornerRadius="9"
+                                HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,11,0,0"
                                 Background="{DynamicResource AccentSurfaceBrush}"
                                 IsHitTestVisible="False" Visibility="Collapsed">
-                            <TextBlock Text="{Binding ReferenceLabel}" FontSize="24" FontWeight="SemiBold"
+                            <TextBlock Text="{Binding ReferenceLabel}" FontSize="18" FontWeight="Bold"
                                        Foreground="{DynamicResource AccentSoftBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <Border x:Name="CoverShadow" Height="56" VerticalAlignment="Bottom" IsHitTestVisible="False"
                                 Background="{Binding Background, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
                                 OpacityMask="{StaticResource CoverFade}" />
-                        <TextBlock Text="{Binding Title}" Foreground="{DynamicResource TextBrush}" FontSize="18"
-                                   FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom"
+                        <TextBlock x:Name="CardTitle" Text="{Binding Title}" Foreground="{DynamicResource TextBrush}" FontSize="18"
+                                   FontWeight="Bold" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom"
+                                   TextWrapping="Wrap" LineHeight="22" LineStackingStrategy="BlockLineHeight" MaxHeight="44"
                                    Margin="12,0,12,5" ToolTip="{Binding Title}" />
                     </Grid>
                     <TextBlock Grid.Row="1" Text="{Binding Description}" FontSize="13" TextWrapping="Wrap"
@@ -141,6 +142,9 @@
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Text" Value="{Binding CategoryLabel}" />
                                     <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCommunityPublication}" Value="True">
+                                            <Setter Property="Text" Value="{Binding CategoryLabel, StringFormat='{}{0} · Сообщество'}" />
+                                        </DataTrigger>
                                         <DataTrigger Binding="{Binding IsDemo}" Value="True">
                                             <Setter Property="Text" Value="{Binding CategoryLabel, StringFormat='{}{0} · Демо'}" />
                                         </DataTrigger>
@@ -167,6 +171,18 @@
                         <Setter TargetName="CoverImage" Property="Visibility" Value="Collapsed" />
                         <Setter TargetName="ReferenceMark" Property="Visibility" Value="Visible" />
                     </DataTrigger>
+                    <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding Cover}" Value="{x:Null}" />
+                            <Condition Binding="{Binding IsReference}" Value="False" />
+                        </MultiDataTrigger.Conditions>
+                        <Setter TargetName="CardHeader" Property="Height" Value="Auto" />
+                        <Setter TargetName="CardTitle" Property="TextWrapping" Value="Wrap" />
+                        <Setter TargetName="CardTitle" Property="LineHeight" Value="22" />
+                        <Setter TargetName="CardTitle" Property="LineStackingStrategy" Value="BlockLineHeight" />
+                        <Setter TargetName="CardTitle" Property="MaxHeight" Value="45" />
+                        <Setter TargetName="CardTitle" Property="Margin" Value="12,13,12,6" />
+                    </MultiDataTrigger>
                 </DataTemplate.Triggers>
             </DataTemplate>
         </ResourceDictionary>
@@ -184,6 +200,20 @@
             </Grid.RowDefinitions>
             <StackPanel Margin="0,0,10,12">
                 <DockPanel Margin="0,0,0,12">
+                    <Button DockPanel.Dock="Right" Content="Обновить" Command="{Binding RefreshCommunityCommand}"
+                            Margin="10,0,0,0" ToolTip="Загрузить публикации сообщества"
+                            AutomationProperties.Name="Обновить каталог сообщества">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasCommunity}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                     <TextBlock DockPanel.Dock="Right" Style="{StaticResource PageMetadata}" Margin="12,5,0,0"
                                Text="{Binding Items.Count, StringFormat='Найдено {0}'}"
                                AutomationProperties.LiveSetting="Polite" />
@@ -203,10 +233,15 @@
                                     <Setter Property="Visibility" Value="Visible" />
                                     <Setter Property="Text" Value="{DynamicResource Catalog.ReferencesNote}" />
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding HasCommunity}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
+                <TextBlock Style="{StaticResource PageNotice}" Text="{Binding CommunityStatus}"
+                           AutomationProperties.LiveSetting="Polite" />
                 <Grid>
                     <TextBox x:Name="SearchField" Padding="34,5,36,5"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
