@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 
-internal sealed class TestServer(string assembly, string dataDirectory) : IDisposable
+internal sealed class TestServer(string assembly, string dataDirectory, IReadOnlyDictionary<string, string>? settings = null) : IDisposable
 {
     private Process? process;
     public string AuthorKey { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -33,6 +33,9 @@ internal sealed class TestServer(string assembly, string dataDirectory) : IDispo
         options.Environment["Catalog__Authors__1__Name"] = "Второй автор";
         options.Environment["Catalog__Authors__1__Token"] = SecondAuthorKey;
         options.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
+        if (settings is not null)
+            foreach (var setting in settings)
+                options.Environment[setting.Key] = setting.Value;
         Directory.CreateDirectory(dataDirectory);
         var ready = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
         process = new Process { StartInfo = options, EnableRaisingEvents = true };

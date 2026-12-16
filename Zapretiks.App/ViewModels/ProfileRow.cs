@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using Zapretiks.Core;
@@ -15,16 +16,26 @@ internal sealed record ProfileRow(SolutionProfile Profile, bool IsInstalled, boo
     public bool SharesLocalId { get; init; }
     public string Title => Profile.Name;
     public string Description => Profile.Description;
-    public string Author => Profile.Author;
+    public CatalogPublicationInfo? Publication { get; init; }
+    public string Author => Publication?.Author ?? Profile.Author;
+    public bool IsProjectAuthor => Publication?.IsProjectAuthor == true;
+    public DateTimeOffset PublicationDate => Publication?.PublishedAt ?? new DateTimeOffset(Profile.UpdatedAt.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+    public string PublicationDateLabel => PublicationDate.ToLocalTime().ToString("d MMMM yyyy");
+    public bool HasRating => Publication?.Rating is not null;
+    public string RatingLabel => Publication?.Rating is { } average ? $"{average:0.0} ({Publication.RatingCount})" : "Без оценок";
     public string Version => Profile.Version;
     public string CategoryLabel => Profile.Category == ProfileCategory.Games ? "Игры" : "Сервисы";
     public string SourceLabel => Profile.Source;
     public bool IsDemo => Profile.IsDemo;
     public bool IsReference => IsDemo && Profile.ReportUrl is not null;
     public bool IsCommunityPublication => Profile.Source == CommunityPublication.Source;
+    public string CatalogCaption => IsProjectAuthor ? $"{CategoryLabel} · От автора" : IsReference ? "Обсуждение" : IsDemo ? $"{CategoryLabel} · Демо"
+        : IsCommunityPublication ? $"{CategoryLabel} · Сообщество" : CategoryLabel;
     public string ReferenceDateLabel => Profile.UpdatedAt.ToString("d MMMM yyyy");
     public string ReferenceNote => Profile.CompatibilityNotes;
-    public string ReferenceLabel => Id switch
+    public string CoverMark => ReferenceMark ?? string.Concat(Title.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Take(2).Select(word => StringInfo.GetNextTextElement(word).ToUpperInvariant()));
+    private string? ReferenceMark => Id switch
     {
         "report-ea-app" => "EA",
         "report-rockstar" => "RG",
@@ -32,11 +43,13 @@ internal sealed record ProfileRow(SolutionProfile Profile, bool IsInstalled, boo
         "report-battlefield" => "BF",
         "report-epic" => "EG",
         "report-riot" => "RC",
-        _ => ""
+        _ => null
     };
     public ImageSource? Cover => (ImageSource?)SolutionCover.Decode(Profile.CoverImage)
         ?? (IsDemo && !IsReference ? DemoMarks.Value[Id] as ImageSource : null);
-    public string VerificationLabel => IsReference ? "На проверке" : IsDemo ? "Демо" : Profile.IsVerified ? "Проверено"
+    public bool HasWideCover => Cover is { Width: > 0, Height: > 0 } cover && cover.Width / cover.Height >= 1.5;
+    public Brush? CoverBackground => IsDemo && !IsReference ? DemoMarks.Value[Id + ".surface"] as Brush : null;
+    public string VerificationLabel => IsReference ? "Обсуждение" : IsDemo ? "Демо" : Profile.IsVerified ? "Проверено"
         : IsCommunityPublication ? "Одобрено к публикации" : "Без проверки";
     public string ExampleExplanation => "Учебное решение. Его адреса используются только в примере.";
     public bool HasCompatibilityNotes => !IsDemo && !string.IsNullOrWhiteSpace(Profile.CompatibilityNotes);
@@ -44,7 +57,7 @@ internal sealed record ProfileRow(SolutionProfile Profile, bool IsInstalled, boo
     public string FirstAddress => Profile.IncludeDomains.FirstOrDefault() ?? Profile.IncludeNetworks.FirstOrDefault()
         ?? Profile.ExcludeDomains.FirstOrDefault() ?? Profile.ExcludeNetworks.FirstOrDefault() ?? Description;
     public string ToggleLabel => IsEnabled ? "Снять выбор" : "Выбрать для установки";
-    public string StateLabel => IsReference ? "На проверке" : IsDemo
+    public string StateLabel => IsReference ? "Обсуждение" : IsDemo
         ? "Учебное решение"
         : IsEnabled ? "Выбрано для установки" : "Сохранено в библиотеке";
     public IReadOnlyList<ProfileEntryGroup> EntryGroups

@@ -13,23 +13,27 @@ if (args is ["--runtime-test-engine", ..])
 var tests = new (string Name, Func<Task> Run)[]
 {
     ("Canonical domain and network validation", ValidateEntries),
-    ("Embedded catalog labels demos and validates links to user reports", LoadCatalog),
+    ("Production catalog omits test entries and validates links to imported user reports", LoadCatalog),
     ("Local state survives a fresh store instance", PersistState),
+    ("Libraries from before game detection was removed still open", LoadLegacySettings),
     ("Duplicate IDs leave the last saved state readable", RejectDuplicates),
     ("Profile exchange validates the schema and clears verification", TransferProfile),
     ("Cover images are portable and reject remote references and oversized rasters", TransferCover),
     ("Flowseal folder validation and strategy discovery", InspectInstallation),
     ("Embedded Flowseal 2 starts with all its strategies and preserves editable files", PrepareBundledFlowseal),
     ("Preview skips duplicates, conflicts, and demo entries without writing", PreviewChanges),
-    ("Disabled IPSet keeps its mode marker", PreserveIpsetMode),
-    ("Steam scanner reads an additional library and ignores partial installs", ScanSteamLibraries),
+    ("An open or ambiguous IPSet is kept as configured", PreserveIpsetMode),
     ("Runtime state is scoped to the connected executable path", RuntimeStatusTests.ScopedPaths),
     ("Runtime state distinguishes unavailable, missing, and unreadable processes", RuntimeStatusTests.UnknownStates),
     ("Runtime state supports cancellation without leaking process details", RuntimeStatusTests.Cancellation),
     ("Managed strategies start, switch, and stop the owned Windows process", RuntimeControlTests.Lifecycle),
     ("Zapret 2 launches without a console from a minimized Flowseal strategy", RuntimeControlTests.BackgroundZapret2),
     ("A failed switch attempts to restore the previous strategy", RuntimeControlTests.FailedSwitch),
+    ("External stop targets only the confirmed executable and process lifetime", RuntimeControlTests.StopConfirmedExternal),
     ("Solutions apply and undo their own changes", ConfigurationEditorTests.ApplyAndUndo),
+    ("Bundled strategies merge solutions and retain shared entries through uninstall", ConfigurationEditorTests.StackBundledSolutions),
+    ("Strategy scopes, hostlist flags, and stock edits inform the preview", ConfigurationEditorTests.StrategyScopes),
+    ("Edits outside an active IPSet block survive uninstall", ConfigurationEditorTests.PreserveExternalIpSetEdits),
     ("An outdated or interrupted write preserves user changes", ConfigurationEditorTests.ConflictsAndRecovery)
 };
 
@@ -87,13 +91,12 @@ static Task ValidateEntries()
 static async Task LoadCatalog()
 {
     var profiles = await new EmbeddedCatalogService().LoadAsync();
-    Check(profiles.Count >= 4 && profiles.All(item => item.IsDemo && !item.IsVerified), "Seed entries must carry demo provenance.");
-    Check(profiles.Select(item => item.Category).Distinct().Count() == 2, "Both demo categories should be represented.");
-    var reports = profiles.Where(item => item.ReportUrl is not null).ToArray();
-    Check(reports.Length == 6 && reports.All(item => new Uri(item.ReportUrl!).Host == "github.com" &&
-        item.IncludeDomains.Length + item.ExcludeDomains.Length + item.IncludeNetworks.Length + item.ExcludeNetworks.Length == 0),
-        "User reports must have source links and carry no list changes.");
-    var report = reports[0];
+    Check(profiles.Count == 0, "The production catalog must not include demo solutions or archived issue links.");
+    var report = Sample() with
+    {
+        IsDemo = true, IncludeDomains = [], ExcludeDomains = [], IncludeNetworks = [], ExcludeNetworks = [],
+        ReportUrl = "https://github.com/example/project/issues/1"
+    };
     await RejectAsync(() => Task.FromResult(ProfileValidation.Normalize(report with { IsDemo = false })));
     await RejectAsync(() => Task.FromResult(ProfileValidation.Normalize(report with
     {
@@ -106,11 +109,28 @@ static async Task PersistState()
     using var directory = Directory.CreateTempSubdirectory("zapretiks-state-").ToCleanup();
     var store = new JsonUserStore(directory.Path);
     Check((await store.LoadAsync()).Profiles.Length == 0, "New libraries start empty.");
-    await store.SaveAsync(new(new UserSettings(directory.Path, "general (ALT).bat", true, AutoScanSteam: true), [new(Sample(), true)]));
+    await store.SaveAsync(new(new UserSettings(directory.Path, "general (ALT).bat", true), [new(Sample(), true)]));
     var saved = await new JsonUserStore(directory.Path).LoadAsync();
-    Check(saved.Settings.AutoScanSteam && saved.Settings.OnboardingCompleted && saved.Settings.StrategyFile == "general (ALT).bat",
+    Check(saved.Settings.OnboardingCompleted && saved.Settings.StrategyFile == "general (ALT).bat",
         "Preferences must persist.");
     Check(saved.Profiles.Single().IsEnabled && saved.Profiles.Single().Profile.Id == Sample().Id, "Installed state must persist.");
+}
+
+static async Task LoadLegacySettings()
+{
+    using var directory = Directory.CreateTempSubdirectory("zapretiks-legacy-").ToCleanup();
+    var store = new JsonUserStore(directory.Path);
+    await store.SaveAsync(new(new UserSettings(StrategyFile: "general.bat"), [new(Sample(), true)]));
+    var path = Path.Combine(directory.Path, "state.json");
+    var old = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path))!;
+    old["settings"]!["autoScanSteam"] = true;
+    await File.WriteAllTextAsync(path, old.ToJsonString());
+
+    var state = await store.LoadAsync();
+    Check(state.Settings.StrategyFile == "general.bat" && state.Profiles.Single().IsEnabled,
+        "An obsolete preference must not hide installed solutions or reset the strategy.");
+    await store.SaveAsync(state);
+    Check(!(await File.ReadAllTextAsync(path)).Contains("autoScanSteam"), "Retired settings should not be written again.");
 }
 
 static async Task RejectDuplicates()
@@ -204,33 +224,22 @@ static async Task PreserveIpsetMode()
     using var directory = Directory.CreateTempSubdirectory("zapretiks-ipset-").ToCleanup();
     WriteFixture(directory.Path);
     var ipset = Path.Combine(directory.Path, "lists", "ipset-all.txt");
-    const string marker = "203.0.113.113/32\n";
-    await File.WriteAllTextAsync(ipset, marker);
     var installation = await new FlowsealInspector().InspectAsync(directory.Path);
-    var plan = await new FlowsealConfigurationPreview().CreateAsync(installation, "general.bat",
-        [new(Sample() with { IncludeNetworks = ["192.0.2.0/24"] }, true)]);
-    Check(plan.Files.Single(item => item.FileName.EndsWith("ipset-all.txt", StringComparison.Ordinal)).Additions.Count == 0,
-        "Adding IP entries must not flip the IPSet mode.");
-    Check(await File.ReadAllTextAsync(ipset) == marker, "The IPSet marker must be preserved.");
-}
-
-static async Task ScanSteamLibraries()
-{
-    using var directory = Directory.CreateTempSubdirectory("zapretiks-steam-").ToCleanup();
-    var root = Path.Combine(directory.Path, "Steam");
-    var secondary = Path.Combine(directory.Path, "Extra library");
-    var apps = Directory.CreateDirectory(Path.Combine(root, "steamapps")).FullName;
-    var extraApps = Directory.CreateDirectory(Path.Combine(secondary, "steamapps")).FullName;
-    var escaped = secondary.Replace("\\", "\\\\", StringComparison.Ordinal);
-    await File.WriteAllTextAsync(Path.Combine(apps, "libraryfolders.vdf"),
-        $"\"libraryfolders\" {{ \"1\" {{ \"path\" \"{escaped}\" }} }}");
-    Directory.CreateDirectory(Path.Combine(extraApps, "common", "Example"));
-    await File.WriteAllTextAsync(Path.Combine(extraApps, "appmanifest_42.acf"),
-        "\"AppState\" { \"appid\" \"42\" \"name\" \"Example\" \"installdir\" \"Example\" \"StateFlags\" \"4\" }");
-    await File.WriteAllTextAsync(Path.Combine(extraApps, "appmanifest_43.acf"),
-        "\"AppState\" { \"appid\" \"43\" \"name\" \"Partial\" \"installdir\" \"Example\" \"StateFlags\" \"2\" }");
-    var result = await new SteamScanner(root).ScanAsync();
-    Check(result.SteamFound && result.Games.Single().AppId == 42, "Only the fully installed game should be detected.");
+    var editor = new FlowsealConfigurationEditor(Path.Combine(directory.Path, "data"));
+    var profiles = new InstalledProfile[] { new(Sample() with { IncludeNetworks = ["192.0.2.0/24"] }, true) };
+    foreach (var (original, warning) in new[]
+    {
+        ("", "any"),
+        ("203.0.113.113/32\n192.0.2.12\n", "смешаны"),
+        ("# 203.0.113.113/32\n203.0.113.113/32\n", "смешаны")
+    })
+    {
+        await File.WriteAllTextAsync(ipset, original);
+        var plan = await editor.CreateAsync(installation, "general.bat", profiles);
+        Check(!plan.CanApply && plan.Warnings.Any(message => message.Contains(warning, StringComparison.Ordinal)),
+            "An open or ambiguous IPSet must not be changed.");
+        Check(await File.ReadAllTextAsync(ipset) == original, "Preview must preserve IPSet bytes.");
+    }
 }
 
 static void WriteFixture(string directory)

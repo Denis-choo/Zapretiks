@@ -24,11 +24,13 @@ internal sealed class LibraryViewModel : ViewModel
     private string? editorError;
     private bool isSaving;
     private bool previewRequested;
+    private string? previewOriginId;
     private bool workingWithFiles;
     private string? submissionMessage;
     private bool isSubmitting;
     private bool isRefreshingSubmissions;
     private Dictionary<string, AuthorSubmission> submissions = new(StringComparer.OrdinalIgnoreCase);
+    private int accountVersion;
     private bool hasSubmissionList;
     private string? submissionRefreshNotice;
 
@@ -50,12 +52,21 @@ internal sealed class LibraryViewModel : ViewModel
         PrepareCommand = session.Command(PrepareAsync, () => IsBrowsing && !workingWithFiles);
         ReviewChangesCommand = session.Command(async () =>
         {
+            previewOriginId = SelectedItem?.Id;
             previewRequested = true;
             SelectedItem = null;
             Raise(nameof(ShowPreview));
             await PrepareAsync();
         }, () => IsBrowsing && !workingWithFiles && (HasItems || HasConnectedInstallation));
-        ClearSelectionCommand = ReviewChangesCommand;
+        ClosePreviewCommand = session.Command(() =>
+        {
+            previewRequested = false;
+            SelectedItem = Items.FirstOrDefault(item => item.Id == previewOriginId) ?? Items.FirstOrDefault();
+            previewOriginId = null;
+            StatusMessage = null;
+            Raise(nameof(ShowPreview));
+            return Task.CompletedTask;
+        }, () => IsBrowsing && !workingWithFiles);
         ApplyCommand = session.Command(() => WriteChangesAsync(undo: false), () =>
             CanWrite && PreviewPlan?.CanApply == true);
         UndoCommand = session.Command(() => WriteChangesAsync(undo: true), () =>
@@ -81,12 +92,32 @@ internal sealed class LibraryViewModel : ViewModel
 
     public IReadOnlyList<ProfileRow> Items => items;
     public bool HasItems => Items.Count > 0;
+    public ICommand? OpenAccountCommand { get; set; }
+
+    public Task EditPublicationAsync(CatalogOwnPublication publication)
+    {
+        var existing = Items.FirstOrDefault(item => SameId(item.Id, publication.LocalId));
+        if (existing is not null && !ProfileEditorViewModel.CanEdit(existing.Profile))
+            throw new InvalidOperationException("С этим идентификатором в библиотеке уже есть другое решение.");
+        var source = existing?.Profile ?? publication.Solution with { Id = publication.LocalId, Source = ProfileEditorViewModel.LocalSource };
+        return OpenEditor(new ProfileEditorViewModel(source, session.Dialogs, fromPublication: existing is null));
+    }
+
+    public void AccountChanged()
+    {
+        accountVersion++;
+        submissions.Clear();
+        hasSubmissionList = false;
+        SubmissionRefreshNotice = null;
+        UpdateSubmissionSelection();
+        RefreshSubmissionsWhenOpened();
+    }
     public bool HasSelectedProfile => SelectedItem is not null;
     public bool ShowPreview => SelectedItem is null && (HasItems || previewRequested && HasConnectedInstallation);
     private bool CanWrite => preview is IConfigurationEditor && IsBrowsing && !workingWithFiles && HasConnectedInstallation;
     public int CalculationProfileCount => Items.Count(item => item.IsEnabled && !item.IsDemo);
     public string CalculationSelectionHint => CalculationProfileCount == 0
-        ? "Решения не выбраны. Можно убрать ранее добавленные ими адреса."
+        ? "Решения не выбраны."
         : $"Выбрано решений: {CalculationProfileCount}.";
     public bool HasConnectedInstallation => session.Installation is { IsValid: true };
     public ProfileRow? SelectedItem
@@ -157,7 +188,7 @@ internal sealed class LibraryViewModel : ViewModel
                 return string.Empty;
             var additions = plan.Files.Sum(file => file.Additions.Count);
             var removals = plan.Files.Sum(file => file.Removals.Count);
-            return additions + removals == 0 ? "Изменений в списках нет" : $"Добавится адресов: {additions} · Уберётся: {removals}";
+            return additions + removals == 0 ? "Изменений в списках нет" : $"Добавить {additions} · Убрать {removals}";
         }
     }
     public IReadOnlyList<PreviewChangeGroup> PreviewChanges => PreviewPlan?.Files
@@ -173,13 +204,13 @@ internal sealed class LibraryViewModel : ViewModel
         .ToArray() ?? [];
     public ICommand CopyPreviewCommand { get; }
     public ICommand ChooseFolderCommand => session.ChooseFolderCommand;
-    public ICommand ClearSelectionCommand { get; }
     public ICommand ToggleCommand { get; }
     public ICommand RemoveCommand { get; }
     public ICommand ImportCommand { get; }
     public ICommand ExportCommand { get; }
     public ICommand PrepareCommand { get; }
     public ICommand ReviewChangesCommand { get; }
+    public ICommand ClosePreviewCommand { get; }
     public ICommand ApplyCommand { get; }
     public ICommand UndoCommand { get; }
     public ICommand OpenCatalogCommand { get; }
@@ -203,23 +234,27 @@ internal sealed class LibraryViewModel : ViewModel
         if (community?.CanSubmit != true || isRefreshingSubmissions)
             return;
         isRefreshingSubmissions = true;
+        var version = accountVersion;
         SubmissionRefreshNotice = submissions.Count == 0 ? null : "Обновляем статус…";
         RaiseSubmissionStatus();
         try
         {
             var rows = await community.LoadMySubmissionsAsync();
+            if (version != accountVersion) return;
             submissions = rows.ToDictionary(row => row.LocalId, StringComparer.OrdinalIgnoreCase);
             hasSubmissionList = true;
             SubmissionRefreshNotice = null;
         }
         catch (UnauthorizedAccessException)
         {
+            if (version != accountVersion) return;
             submissions.Clear();
             hasSubmissionList = false;
-            SubmissionRefreshNotice = "Сервер отклонил ключ автора.";
+            SubmissionRefreshNotice = "Доступ к публикациям истёк. Войдите в аккаунт снова.";
         }
         catch (Exception error) when (error is IOException or InvalidDataException or HttpRequestException or OperationCanceledException)
         {
+            if (version != accountVersion) return;
             SubmissionRefreshNotice = !hasSubmissionList && submissions.Count == 0
                 ? "Не удалось загрузить статус. Попробуйте обновить его."
                 : "Сервер недоступен. Показан последний полученный статус.";
@@ -228,6 +263,7 @@ internal sealed class LibraryViewModel : ViewModel
         {
             isRefreshingSubmissions = false;
             RaiseSubmissionStatus();
+            if (version != accountVersion) RefreshSubmissionsWhenOpened();
         }
     }
 
@@ -235,11 +271,13 @@ internal sealed class LibraryViewModel : ViewModel
     {
         if (community is null || !CanSubmitSelected || SelectedItem is not { Profile: var profile }) return;
         isSubmitting = true;
+        var version = accountVersion;
         SubmissionMessage = "Отправляем решение…";
         string message;
         try
         {
             var status = await community.SubmitAsync(profile);
+            if (version != accountVersion) return;
             submissions[profile.Id] = new(profile.Id, status, null);
             message = status switch
             {
@@ -254,7 +292,7 @@ internal sealed class LibraryViewModel : ViewModel
         {
             message = error switch
             {
-                UnauthorizedAccessException => "Сервер отклонил ключ автора. Проверьте ключ и попробуйте ещё раз.",
+                UnauthorizedAccessException => "Доступ к публикациям истёк. Войдите в аккаунт снова.",
                 InvalidDataException or InvalidOperationException => error.Message,
                 _ => "Не удалось отправить решение. Проверьте соединение с сервером и попробуйте ещё раз."
             };
@@ -265,6 +303,7 @@ internal sealed class LibraryViewModel : ViewModel
             CommandManager.InvalidateRequerySuggested();
         }
 
+        if (version != accountVersion) return;
         if (SelectedItem?.Profile == profile)
             SubmissionMessage = message;
         else
@@ -387,8 +426,8 @@ internal sealed class LibraryViewModel : ViewModel
             await PrepareAsync();
         }
         StatusMessage = remove ? $"Решение «{row.Title}» удалено из библиотеки."
-            : row.IsEnabled ? "Выбор снят. Проверьте изменения, чтобы убрать его адреса из сборки."
-            : "Решение выбрано. Проверьте изменения перед установкой.";
+            : row.IsEnabled ? "Выбор снят. Чтобы удалить адреса, примените изменения."
+            : null;
     }
 
     private async Task ImportAsync()
@@ -545,6 +584,15 @@ internal sealed class LibraryViewModel : ViewModel
 
 internal sealed record PreviewChangeGroup(string Label, IReadOnlyList<string> Additions, IReadOnlyList<string> Removals)
 {
-    public string Lines => string.Join(Environment.NewLine,
-        Additions.Select(address => $"+ {address}").Concat(Removals.Select(address => $"− {address}")));
+    public string Lines
+    {
+        get
+        {
+            const int shownPerKind = 6;
+            var sample = Additions.Take(shownPerKind).Select(address => $"+ {address}")
+                .Concat(Removals.Take(shownPerKind).Select(address => $"− {address}"));
+            var remaining = Math.Max(0, Additions.Count - shownPerKind) + Math.Max(0, Removals.Count - shownPerKind);
+            return string.Join(Environment.NewLine, remaining > 0 ? sample.Append($"Ещё записей в отчёте: {remaining}") : sample);
+        }
+    }
 }

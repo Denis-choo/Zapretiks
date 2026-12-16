@@ -9,8 +9,8 @@
     <UserControl.Resources>
         <Style x:Key="EditorLabel" TargetType="Label">
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-            <Setter Property="FontSize" Value="14" />
-            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="ExtraBold" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Margin" Value="0,0,0,6" />
         </Style>
@@ -20,6 +20,7 @@
         <Style x:Key="EditorListInput" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
             <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="Normal" />
             <Setter Property="AcceptsReturn" Value="True" />
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
@@ -85,10 +86,10 @@
             <RowDefinition />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <StackPanel Margin="0,0,0,17">
+        <StackPanel Margin="0,0,0,18">
             <TextBlock Text="{Binding Editor.Title}" Style="{DynamicResource PageTitleText}" TextWrapping="Wrap"
                        AutomationProperties.HeadingLevel="Level2" />
-            <Border Background="{DynamicResource ErrorSurfaceBrush}" CornerRadius="8" Padding="12,10" Margin="0,12,0,0">
+            <Border Background="{DynamicResource ErrorSurfaceBrush}" BorderBrush="{DynamicResource ErrorBrush}" BorderThickness="2,0,0,0" Padding="12,10" Margin="0,12,0,0">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Style.Triggers>
@@ -111,14 +112,13 @@
                 <StackPanel Style="{StaticResource EditorField}">
                     <Label Content="{DynamicResource Library.EditorName}" Target="{Binding ElementName=NameField}" Style="{StaticResource EditorLabel}" />
                     <TextBox x:Name="NameField" Text="{Binding Editor.Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
-                             AutomationProperties.Name="{DynamicResource Library.EditorName}" />
+                             FontSize="16" FontWeight="Bold" AutomationProperties.Name="{DynamicResource Library.EditorName}" />
                 </StackPanel>
                 <StackPanel Style="{StaticResource EditorField}">
                     <Label Content="{DynamicResource Library.EditorDomains}" Target="{Binding ElementName=DomainsField}" Style="{StaticResource EditorLabel}" />
                     <TextBox x:Name="DomainsField" Text="{Binding Editor.IncludeDomainsText, UpdateSourceTrigger=PropertyChanged}"
                              Style="{StaticResource EditorListInput}" AutomationProperties.Name="{DynamicResource Library.EditorDomains}" />
                     <TextBlock Text="{DynamicResource Library.EditorListHint}" Style="{DynamicResource BodyText}" TextWrapping="Wrap" Margin="0,8,0,0" />
-                    <TextBlock Text="{DynamicResource Library.EditorUrlHint}" Style="{DynamicResource CaptionText}" TextWrapping="Wrap" Margin="0,6,0,0" />
                 </StackPanel>
                 <StackPanel Style="{StaticResource EditorField}">
                     <Label Content="{DynamicResource Library.EditorDescription}" Target="{Binding ElementName=DescriptionField}" Style="{StaticResource EditorLabel}" />
@@ -128,7 +128,7 @@
                 </StackPanel>
                 <StackPanel Style="{StaticResource EditorField}">
                     <Label Content="Обложка (необязательно)" Target="{Binding ElementName=ChooseCoverButton}" Style="{StaticResource EditorLabel}" />
-                    <TextBlock Text="Прикрепите логотип игры, сервиса или оператора, к которому относится решение. PNG или JPEG."
+                    <TextBlock Text="PNG или JPEG"
                                Style="{DynamicResource CaptionText}" TextWrapping="Wrap" Margin="0,0,0,8" />
                     <Image Source="{Binding Editor.Cover}" Height="76" MaxWidth="180" Stretch="Uniform"
                            HorizontalAlignment="Left" Margin="0,0,0,10" AutomationProperties.Name="Предпросмотр обложки">

@@ -1,0 +1,25 @@
+[Unit]
+Description=Zapretiks Catalog
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=zapretiks
+Group=zapretiks
+WorkingDirectory=/opt/zapretiks-catalog
+StateDirectory=zapretiks-catalog
+StateDirectoryMode=0700
+Environment=ASPNETCORE_URLS=http://127.0.0.1:5187
+Environment=Catalog__DataDirectory=/var/lib/zapretiks-catalog
+EnvironmentFile=/etc/zapretiks-catalog.env
+ExecStart=/usr/bin/dotnet /opt/zapretiks-catalog/Zapretiks.CatalogServer.dll
+Restart=on-failure
+RestartSec=3s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

@@ -11,13 +11,19 @@ namespace Zapretiks.App;
 
 public partial class App : Application
 {
-    private readonly FlowsealRuntimeController runtimeController = new();
+    private const string DefaultCatalogUrl = "https://back-feather.vps.ktk-45.ru/zapretiks/";
+    private IZapretRuntimeController? runtimeController;
     private DispatcherTimer? runtimeMonitor;
     private HttpClient? catalogHttp;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.FirstOrDefault() == RuntimeChannel.WorkerArgument)
+        {
+            Shutdown(await RuntimeChannel.RunWorkerAsync(e.Args));
+            return;
+        }
         CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("ru-RU");
         CultureInfo.CurrentUICulture = CultureInfo.CurrentCulture;
         FrameworkElement.LanguageProperty.OverrideMetadata(typeof(FrameworkElement),
@@ -29,11 +35,12 @@ public partial class App : Application
 #endif
         var store = new JsonUserStore(dataDirectory);
         var inspector = new FlowsealInspector();
+        runtimeController = FlowsealRuntimeController.IsElevated ? new FlowsealRuntimeController() : new ElevatedRuntime();
         var services = new Session(store, inspector, new DesktopDialogs(), new LocalLog(store.DataDirectory),
             new FlowsealRuntimeInspector(), runtimeController, new BundledFlowseal(store.DataDirectory, inspector));
         var community = ConfigureCommunityCatalog(out var configurationNotice);
         var shell = new ShellViewModel(services, new EmbeddedCatalogService(), new JsonProfileTransfer(),
-            new FlowsealConfigurationEditor(store.DataDirectory), new SteamScanner(), community);
+            new FlowsealConfigurationEditor(store.DataDirectory), community);
 
         MainWindow = new MainWindow { DataContext = shell };
         var demo = community is not null && dataDirectory is not null && e.Args.Contains("--catalog-demo");
@@ -46,7 +53,7 @@ public partial class App : Application
         if (configurationNotice is not null)
             services.Notify(configurationNotice, NotificationKind.Warning);
         runtimeMonitor = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
-        runtimeMonitor.Tick += (_, _) => services.CheckManagedRun();
+        runtimeMonitor.Tick += async (_, _) => await services.MonitorRuntimeAsync();
         runtimeMonitor.Start();
     }
 
@@ -54,15 +61,16 @@ public partial class App : Application
     {
         runtimeMonitor?.Stop();
         catalogHttp?.Dispose();
-        runtimeController.Dispose();
+        runtimeController?.Dispose();
         base.OnExit(e);
     }
 
     private CommunityCatalogClient? ConfigureCommunityCatalog(out string? notice)
     {
         notice = null;
-        var url = Environment.GetEnvironmentVariable("ZAPRETIKS_CATALOG_URL")?.Trim();
-        var token = Environment.GetEnvironmentVariable("ZAPRETIKS_AUTHOR_TOKEN");
+        var configuredUrl = Environment.GetEnvironmentVariable("ZAPRETIKS_CATALOG_URL")?.Trim();
+        var url = configuredUrl ?? DefaultCatalogUrl;
+        var token = configuredUrl is null ? null : Environment.GetEnvironmentVariable("ZAPRETIKS_AUTHOR_TOKEN");
         // The author credential belongs to this client. Launched strategies inherit the process environment.
         Environment.SetEnvironmentVariable("ZAPRETIKS_AUTHOR_TOKEN", null);
         if (string.IsNullOrWhiteSpace(url))
@@ -70,7 +78,7 @@ public partial class App : Application
         if (!Uri.TryCreate(url.TrimEnd('/') + "/", UriKind.Absolute, out var uri) ||
             !CommunityCatalogClient.IsSupportedEndpoint(uri))
         {
-            notice = "Проверьте адрес сервера в ZAPRETIKS_CATALOG_URL. Пока доступен встроенный каталог.";
+            notice = "Проверьте адрес сервера в ZAPRETIKS_CATALOG_URL. Сохранённые решения доступны в библиотеке.";
             return null;
         }
         if (token is not null && !CommunityPublication.IsValidKey(token))

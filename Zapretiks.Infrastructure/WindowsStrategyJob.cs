@@ -20,6 +20,7 @@ internal sealed partial class WindowsStrategyJob : IDisposable
     }
 
     public bool EngineIsAlive => engine is not null && WaitForSingleObject(engine, 0) == 258;
+    public int? EngineProcessId { get; private set; }
 
     public static WindowsStrategyJob Launch(string directory, string strategy)
     {
@@ -145,6 +146,7 @@ internal sealed partial class WindowsStrategyJob : IDisposable
                         WaitForSingleObject(process, 0) != 258)
                         continue;
                     engine = process;
+                    EngineProcessId = pid;
                     matched = true;
                     return true;
                 }

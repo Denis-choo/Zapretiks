@@ -40,7 +40,8 @@ internal abstract class IntegrationViewModel : ViewModel
 
     public string IntegrationTitle => Session.Installation switch
     {
-        { IsValid: true, Version: { } version } when UsesBundledFlowseal => $"Встроенный Flowseal {version}",
+        { IsValid: true, Version: { } version } when UsesBundledFlowseal => $"Встроенная сборка {version}",
+        { IsValid: true } when UsesBundledFlowseal => "Встроенная сборка",
         { IsValid: true } => "Папка подключена",
         { IsValid: false } => "Нужна проверка папки",
         _ => "Папка не подключена"
@@ -48,10 +49,11 @@ internal abstract class IntegrationViewModel : ViewModel
 
     public string IntegrationDetail => Session.Installation switch
     {
-        { IsValid: true, Version: { } version } => $"Версия {version} · стратегий: {Session.Installation.Strategies.Count}",
+        { IsValid: true } when Session.RejectedFolderDiagnostics.Count > 0 => "Для запуска выбрана прежняя папка.",
+        { IsValid: true, Version: { } version } when !UsesBundledFlowseal => $"Версия {version} · стратегий: {Session.Installation.Strategies.Count}",
         { IsValid: true } => $"Доступно стратегий: {Session.Installation.Strategies.Count}",
         { IsValid: false } => "Проверьте, что архив полностью распакован, или выберите другую папку.",
-        _ => "Выберите папку распакованной сборки Flowseal."
+        _ => "Выберите папку распакованной сборки zapret."
     };
 
     private void RefreshIntegration()
@@ -106,53 +108,49 @@ internal abstract class IntegrationViewModel : ViewModel
 
 internal sealed class HomeViewModel : IntegrationViewModel
 {
-    public HomeViewModel(Session session, ICommand openCatalog, ICommand openLibrary, ICommand openSettings,
-        ICommand createProfile, ICommand openPreview)
+    public HomeViewModel(Session session, CatalogViewModel catalog, ICommand openCatalog, ICommand openSettings)
         : base(session)
     {
+        Catalog = catalog;
         OpenCatalogCommand = openCatalog;
-        OpenLibraryCommand = openLibrary;
         OpenSettingsCommand = openSettings;
-        CreateProfileCommand = createProfile;
-        OpenPreviewCommand = openPreview;
         session.Changed += () =>
         {
             Raise(nameof(StatusText));
             Raise(nameof(StatusDetail));
-            Raise(nameof(StatusCheckedAt));
             Raise(nameof(IsCheckingStatus));
             Raise(nameof(IsRunning));
-            Raise(nameof(IsStatusWarning));
             Raise(nameof(HasManagedRun));
+            Raise(nameof(HasExternalRun));
+            Raise(nameof(ShowRuntimeControls));
+            Raise(nameof(ShowAccessRequest));
+            Raise(nameof(ShowStart));
+            Raise(nameof(ShowExternalStopAsPrimary));
+            Raise(nameof(ShowExternalStopAsSecondary));
             Raise(nameof(ShowSwitch));
-            Raise(nameof(FolderDisplay));
-            Raise(nameof(InstalledCount));
-            Raise(nameof(HasProfiles));
             Raise(nameof(HasConfiguredFolder));
             Raise(nameof(SetupNote));
-            Raise(nameof(EnabledCount));
-            Raise(nameof(RecentProfileTitles));
         };
     }
 
     public bool IsCheckingStatus => Session.IsCheckingStatus;
     public bool HasManagedRun => Session.ManagedRun is not null;
+    public bool HasExternalRun => Session.ExternalProcesses.Length > 0;
+    public bool ShowRuntimeControls => HasConfiguredFolder || HasExternalRun || ShowAccessRequest;
+    public bool ShowAccessRequest => Session.CanRequestAccess && !HasManagedRun && !HasExternalRun;
+    public bool ShowStart => HasConfiguredFolder && !HasManagedRun && !HasExternalRun && !ShowAccessRequest;
+    public bool ShowExternalStopAsPrimary => HasExternalRun && !HasManagedRun;
+    public bool ShowExternalStopAsSecondary => HasExternalRun && HasManagedRun;
     public bool ShowSwitch => Session.ManagedRun is { } run && SelectedStrategy is { } selected &&
         !string.Equals(selected, run.StrategyFile, StringComparison.OrdinalIgnoreCase);
     public bool HasConfiguredFolder => Session.Installation is not null;
-    public string SetupNote => Session.IsPreparingBundledFlowseal
-        ? "Распаковываем встроенную сборку Flowseal…"
-        : Session.HasBundledFlowseal
-            ? "Подключите встроенную сборку Flowseal, чтобы запустить стратегию."
-            : "Выберите папку распакованной сборки Flowseal.";
+    public string SetupNote => Session.IsPreparingBundledFlowseal ? "Готовим встроенную сборку…" : "";
     public string SetupButtonText => Session.HasBundledFlowseal ? "Подключить встроенную сборку" : "Выбрать папку";
     public ICommand SetupCommand => Session.HasBundledFlowseal ? UseBundledFlowsealCommand : ChooseFolderCommand;
-    public bool IsRunning => !IsCheckingStatus && Session.RuntimeStatus.State == ZapretRuntimeState.Running;
-    public bool IsStatusWarning => !IsCheckingStatus && (Session.RuntimeStatus.State is
-        ZapretRuntimeState.Unknown or ZapretRuntimeState.Unavailable ||
-        Session.RuntimeStatus.MatchingProcessCount > 1 || Session.RuntimeStatus.OtherProcessCount > 0 ||
-        Session.RuntimeStatus.UnresolvedProcessCount > 0);
-    public string StatusText => Session.RuntimeOperation ?? (IsCheckingStatus ? "Проверяем состояние…" : Session.RuntimeStatus.State switch
+    public bool IsRunning => !IsCheckingStatus && (Session.RuntimeStatus.State == ZapretRuntimeState.Running || HasExternalRun);
+    public string StatusText => Session.RuntimeOperation ?? (IsCheckingStatus ? "Проверяем состояние…" :
+        ShowAccessRequest ? "Нужны права администратора" :
+        ShowExternalStopAsPrimary ? "Запущен отдельно" : Session.RuntimeStatus.State switch
     {
         ZapretRuntimeState.Disconnected => "Подключите папку zapret",
         ZapretRuntimeState.Unavailable => "Проверьте папку zapret",
@@ -167,58 +165,45 @@ internal sealed class HomeViewModel : IntegrationViewModel
             if (Session.RuntimeOperation is not null)
                 return Session.RuntimeOperationStrategy ?? "";
             if (IsCheckingStatus)
-                return "Проверяем файлы сборки и запущенные процессы zapret.";
+                return "";
+            if (ShowAccessRequest)
+                return Session.AccessRequestMessage ?? "Нужен доступ к запущенному процессу zapret.";
 
             var status = Session.RuntimeStatus;
             var detail = status.State switch
             {
-                ZapretRuntimeState.Disconnected => "Выберите папку сборки Flowseal для проверки её состояния.",
-                ZapretRuntimeState.Unavailable => "Папка недоступна или в ней отсутствуют необходимые компоненты.",
-                ZapretRuntimeState.Running when Session.ManagedRun is { } run =>
-                    $"Работает {run.StrategyFile}. При закрытии Zapretiks эта стратегия остановится.",
-                ZapretRuntimeState.Running => "Завершите внешний запуск zapret, чтобы управлять им здесь.",
-                ZapretRuntimeState.NotRunning when status.OtherProcessCount > 0 =>
-                    "Сначала остановите zapret в другой папке и обновите статус.",
+                ZapretRuntimeState.Disconnected => "",
+                ZapretRuntimeState.Unavailable => "Нет доступа к папке или не хватает файлов.",
+                ZapretRuntimeState.Running when Session.ManagedRun is { } run => ShowSwitch ? $"Сейчас работает {run.StrategyFile}" : "",
+                _ when ShowExternalStopAsPrimary => "",
+                ZapretRuntimeState.Running => "Не удалось определить процесс для остановки.",
+                ZapretRuntimeState.NotRunning when status.OtherProcessCount > 0 => "Запущен zapret из другой папки.",
                 ZapretRuntimeState.NotRunning => "",
-                _ when status.AccessDeniedProcessCount > 0 || status.EnumerationAccessDenied =>
-                    "Windows ограничила доступ к данным процессов. Принадлежность подключённой папке не подтверждена.",
-                _ => "Не удалось подтвердить состояние процесса. Повторите проверку."
+                _ when status.AccessDenied => "Windows не разрешила проверить zapret.",
+                _ => "Не удалось проверить zapret. Повторите попытку."
             };
 
-            if (status.MatchingProcessCount > 1 && HasManagedRun)
-                detail += " Из этой же папки работает ещё один процесс.";
-            if (status.OtherProcessCount > 0 && status.State != ZapretRuntimeState.NotRunning)
-                detail += $" Другие процессы zapret: {status.OtherProcessCount}.";
+            if (ShowExternalStopAsSecondary)
+                detail += $" · Отдельных запусков: {Session.ExternalProcesses.Length}";
             if (status.State == ZapretRuntimeState.Running && status.UnresolvedProcessCount > 0)
-                detail += $" Процессы с недоступными данными: {status.UnresolvedProcessCount}.";
+                detail += $" · Без доступа: {status.UnresolvedProcessCount}";
 
-            return detail;
+            return detail.TrimStart(' ', '·');
         }
     }
-    public string StatusCheckedAt => !IsCheckingStatus && Session.RuntimeStatus.CheckedAt is { } timestamp
-        ? $"Проверено в {timestamp.ToLocalTime():HH:mm:ss}" : "";
-    public string FolderDisplay => Session.Installation?.Directory ?? "";
     public ICommand RefreshStatusCommand => Session.RefreshStatusCommand;
     public ICommand StartCommand => Session.StartCommand;
     public ICommand StopCommand => Session.StopCommand;
+    public ICommand StopExternalCommand => Session.StopExternalCommand;
     public ICommand SwitchCommand => Session.SwitchCommand;
     public ICommand RestartCommand => Session.RestartCommand;
-    public int InstalledCount => Session.State.Profiles.Length;
-    public bool HasProfiles => InstalledCount > 0;
-    public int EnabledCount => Session.State.Profiles.Count(item => item.IsEnabled);
-    public IReadOnlyList<string> RecentProfileTitles => Session.State.Profiles.Reverse().Take(2)
-        .Select(item => item.Profile.Name).ToArray();
+    public CatalogViewModel Catalog { get; }
     public ICommand OpenCatalogCommand { get; }
-    public ICommand OpenLibraryCommand { get; }
     public ICommand OpenSettingsCommand { get; }
-    public ICommand CreateProfileCommand { get; }
-    public ICommand OpenPreviewCommand { get; }
 }
 
 internal sealed class SettingsViewModel : IntegrationViewModel
 {
-    private bool refreshing;
-
     public SettingsViewModel(Session session, ICommand showOnboarding) : base(session)
     {
         ShowOnboardingCommand = showOnboarding;
@@ -226,6 +211,10 @@ internal sealed class SettingsViewModel : IntegrationViewModel
     }
 
     public string FolderDisplay => Session.State.Settings.ZapretDirectory ?? "Папка ещё не выбрана";
+    public string FolderLabel => UsesBundledFlowseal ? IntegrationTitle : FolderDisplay;
+    public bool HasDiagnosticWarning => !HasConnectedInstallation || Diagnostics.Count > 0;
+    public string DiagnosticLabel => Session.RejectedFolderDiagnostics.Count > 0 ? "Не удалось подключить выбранную папку"
+        : HasDiagnosticWarning ? "Проверьте файлы сборки" : "Основные файлы найдены";
     public bool HasDiagnosis => Session.Installation is not null || Session.RejectedFolderDiagnostics.Count > 0;
     public IReadOnlyList<string> Diagnostics => Session.RejectedFolderDiagnostics.Count > 0
         ? Session.RejectedFolderDiagnostics
@@ -237,42 +226,13 @@ internal sealed class SettingsViewModel : IntegrationViewModel
     public ICommand OpenUpstreamCommand => Session.OpenUpstreamCommand;
     public ICommand ShowOnboardingCommand { get; }
 
-    public bool AutoScanSteam
-    {
-        get => Session.State.Settings.AutoScanSteam;
-        set
-        {
-            if (!refreshing && value != AutoScanSteam)
-                _ = SaveAsync(settings => settings with { AutoScanSteam = value });
-        }
-    }
-
-    private async Task SaveAsync(Func<UserSettings, UserSettings> update)
-    {
-        try
-        {
-            await Session.UpdateSettingsAsync(update);
-        }
-        catch (Exception error)
-        {
-            Session.Report(error);
-            Refresh();
-        }
-    }
-
     private void Refresh()
     {
-        refreshing = true;
-        try
-        {
-            Raise(nameof(FolderDisplay));
-            Raise(nameof(Diagnostics));
-            Raise(nameof(HasDiagnosis));
-            Raise(nameof(AutoScanSteam));
-        }
-        finally
-        {
-            refreshing = false;
-        }
+        Raise(nameof(FolderDisplay));
+        Raise(nameof(FolderLabel));
+        Raise(nameof(HasDiagnosticWarning));
+        Raise(nameof(DiagnosticLabel));
+        Raise(nameof(Diagnostics));
+        Raise(nameof(HasDiagnosis));
     }
 }

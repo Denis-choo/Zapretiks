@@ -4,11 +4,9 @@
     <sys:String x:Key="Shell.Home">Обзор</sys:String>
     <sys:String x:Key="Shell.Catalog">Каталог</sys:String>
     <sys:String x:Key="Shell.Library">Мои решения</sys:String>
-    <sys:String x:Key="Shell.Games">Игры Steam</sys:String>
     <sys:String x:Key="Shell.Settings">Настройки</sys:String>
     <sys:String x:Key="Nav.Catalog">Каталог</sys:String>
     <sys:String x:Key="Nav.Library">Решения</sys:String>
-    <sys:String x:Key="Nav.Games">Игры</sys:String>
     <sys:String x:Key="Shell.Minimize">Свернуть</sys:String>
     <sys:String x:Key="Shell.Maximize">Развернуть</sys:String>
     <sys:String x:Key="Shell.Restore">Восстановить</sys:String>
@@ -16,15 +14,14 @@
     <sys:String x:Key="Shell.Dismiss">Закрыть уведомление</sys:String>
 
     <sys:String x:Key="Onboarding.Title">Как подключить свою сборку?</sys:String>
-    <sys:String x:Key="Onboarding.Body">Zapretiks уже содержит Flowseal. Если хотите использовать свою сборку, выберите распакованную папку, в которой лежат bin, lists и general.bat.</sys:String>
+    <sys:String x:Key="Onboarding.Body">Выберите папку с файлом general.bat и каталогами bin и lists.</sys:String>
     <sys:String x:Key="Onboarding.Skip">Закрыть</sys:String>
     <sys:String x:Key="Common.ChooseFolder">Выбрать папку</sys:String>
 
     <sys:String x:Key="Home.Title">Обзор</sys:String>
     <sys:String x:Key="Home.ChangeFolder">Сменить папку</sys:String>
     <sys:String x:Key="Home.Strategy">Стратегия</sys:String>
-    <sys:String x:Key="Home.StrategyNote">Файл запуска из подключённой папки Flowseal.</sys:String>
-    <sys:String x:Key="Home.Runtime">Работа zapret</sys:String>
+    <sys:String x:Key="Home.Runtime">Статус zapret</sys:String>
     <sys:String x:Key="Home.RefreshStatus">Обновить статус</sys:String>
     <sys:String x:Key="Home.CheckingStatus">Проверка…</sys:String>
     <sys:String x:Key="Home.Integration">Сборка zapret</sys:String>
@@ -34,37 +31,27 @@
     <sys:String x:Key="Home.LibraryEmpty">Пока нет сохранённых решений.</sys:String>
     <sys:String x:Key="Home.Installed">Добавлено</sys:String>
     <sys:String x:Key="Home.Enabled">Выбрано</sys:String>
-    <sys:String x:Key="Home.CatalogHint">Решения игр и сервисов.</sys:String>
-    <sys:String x:Key="Home.GoToLibrary">Открыть решения</sys:String>
+    <sys:String x:Key="Home.GoToLibrary">Открыть библиотеку</sys:String>
     <sys:String x:Key="Home.GoToCatalog">Открыть каталог</sys:String>
-    <sys:String x:Key="Home.PreviewChanges">Посмотреть изменения</sys:String>
-    <sys:String x:Key="Home.PreviewNote">Покажет предлагаемые изменения в файлах zapret.</sys:String>
+    <sys:String x:Key="Home.PreviewChanges">Проверить изменения</sys:String>
     <sys:String x:Key="Home.CreateProfile">Создать решение</sys:String>
-    <sys:String x:Key="Home.WelcomeTitle">Начните с примера</sys:String>
-    <sys:String x:Key="Home.ExampleNote">Решение содержит адреса одной или нескольких игр, сайтов или сервисов. Откройте пример, чтобы посмотреть, что в него входит.</sys:String>
-    <sys:String x:Key="Home.TryExample">Посмотреть пример</sys:String>
-    <sys:String x:Key="Home.ReturningTitle">Ваши решения</sys:String>
-    <sys:String x:Key="Home.ReturningNote">Откройте сохранённые решения или создайте своё.</sys:String>
     <sys:String x:Key="Home.SetupTitle">Подключение zapret</sys:String>
 
     <sys:String x:Key="Settings.Title">Настройки</sys:String>
-    <sys:String x:Key="Settings.Integration">Сборка Flowseal</sys:String>
-    <sys:String x:Key="Settings.Directory">Папка сборки</sys:String>
+    <sys:String x:Key="Settings.Integration">Сборка zapret</sys:String>
+    <sys:String x:Key="Settings.Directory">Источник сборки</sys:String>
     <sys:String x:Key="Settings.ChangeFolder">Сменить папку</sys:String>
     <sys:String x:Key="Settings.Refresh">Проверить снова</sys:String>
     <sys:String x:Key="Settings.Strategy">Стратегия</sys:String>
     <sys:String x:Key="Settings.NoStrategy">Не выбрана</sys:String>
     <sys:String x:Key="Settings.StrategyUnavailable">Сборка не подключена</sys:String>
-    <sys:String x:Key="Settings.StrategyNote">Выбор сохраняется. Запустить или сменить стратегию можно в разделе «Обзор».</sys:String>
     <sys:String x:Key="Settings.Diagnostics">Диагностика</sys:String>
-    <sys:String x:Key="Settings.Behavior">Игры Steam</sys:String>
-    <sys:String x:Key="Settings.AutoScan">Искать игры Steam при открытии раздела</sys:String>
     <sys:String x:Key="Settings.Onboarding">Мастер подключения</sys:String>
     <sys:String x:Key="Settings.ShowOnboarding">Как подключить свою сборку?</sys:String>
     <sys:String x:Key="Settings.LocalData">Локальные данные</sys:String>
     <sys:String x:Key="Settings.StoragePath">Папка хранения решений</sys:String>
     <sys:String x:Key="Settings.OpenData">Открыть папку данных</sys:String>
     <sys:String x:Key="Settings.About">О приложении</sys:String>
-    <sys:String x:Key="Settings.Credit">Zapretiks работает со сборкой zapret-discord-youtube от Flowseal. Автор оригинального zapret — bol-van.</sys:String>
-    <sys:String x:Key="Settings.Upstream">Репозиторий Flowseal</sys:String>
+    <sys:String x:Key="Settings.Credit">Автор zapret — bol-van. Сборка для Windows — Flowseal.</sys:String>
+    <sys:String x:Key="Settings.Upstream">Исходный код сборки</sys:String>
 </ResourceDictionary>

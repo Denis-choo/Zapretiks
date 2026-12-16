@@ -33,13 +33,6 @@ public sealed record ConfigurationPlan(
     public string? UndoRevision { get; init; }
 }
 
-public sealed record SteamGame(uint AppId, string Name, string InstallPath);
-
-public sealed record SteamScanResult(
-    bool SteamFound,
-    IReadOnlyList<SteamGame> Games,
-    IReadOnlyList<string> Diagnostics);
-
 public interface IZapretInspector
 {
     Task<ZapretInstallation> InspectAsync(string directory, CancellationToken cancellationToken = default);
@@ -59,9 +52,4 @@ public interface IConfigurationEditor : IConfigurationPreview
     Task ApplyAsync(ZapretInstallation installation, string? strategyFile, IEnumerable<InstalledProfile> profiles,
         ConfigurationPlan reviewed, CancellationToken cancellationToken = default);
     Task UndoAsync(ZapretInstallation installation, ConfigurationPlan reviewed, CancellationToken cancellationToken = default);
-}
-
-public interface ISteamScanner
-{
-    Task<SteamScanResult> ScanAsync(CancellationToken cancellationToken = default);
 }

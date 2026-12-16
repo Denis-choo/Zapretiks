@@ -12,7 +12,7 @@
     <Style x:Key="WorkspaceRowTitle" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
         <Setter Property="FontSize" Value="15" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="Bold" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style x:Key="WorkspaceRowDetail" TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
@@ -23,10 +23,10 @@
         <Setter Property="Height" Value="7" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Margin" Value="0,0,8,0" />
-        <Setter Property="Fill" Value="{StaticResource MutedBrush}" />
+        <Setter Property="Fill" Value="{StaticResource SuccessBrush}" />
         <Style.Triggers>
-            <DataTrigger Binding="{Binding HasConnectedInstallation}" Value="True">
-                <Setter Property="Fill" Value="{StaticResource SuccessBrush}" />
+            <DataTrigger Binding="{Binding HasDiagnosticWarning}" Value="True">
+                <Setter Property="Fill" Value="{StaticResource WarningBrush}" />
             </DataTrigger>
         </Style.Triggers>
     </Style>

@@ -1,10 +1,16 @@
 namespace Zapretiks.Core;
 
-public sealed record ManagedZapretRun(string Directory, string StrategyFile);
+public sealed record ManagedZapretRun(string Directory, string StrategyFile)
+{
+    public int? ProcessId { get; init; }
+}
 
-public sealed record RuntimeControlResult(bool Succeeded, string Message);
+public sealed record RuntimeControlResult(bool Succeeded, string Message)
+{
+    public bool Cancelled { get; init; }
+}
 
-/// <summary>Controls only the strategy started by this client instance.</summary>
+/// <summary>Owns the strategy launched by this client and can stop explicitly confirmed external processes.</summary>
 public interface IZapretRuntimeController : IDisposable
 {
     ManagedZapretRun? Current { get; }
@@ -16,4 +22,6 @@ public interface IZapretRuntimeController : IDisposable
     Task<RuntimeControlResult> RestartAsync(ZapretInstallation installation, ManagedZapretRun run,
         CancellationToken cancellationToken = default);
     Task<RuntimeControlResult> StopAsync(CancellationToken cancellationToken = default);
+    Task<RuntimeControlResult> StopExternalAsync(IReadOnlyList<ZapretProcessIdentity> targets,
+        CancellationToken cancellationToken = default);
 }

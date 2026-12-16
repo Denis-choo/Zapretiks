@@ -26,7 +26,7 @@ public static class ProfileValidation
 
         var includes = NormalizeList(profile.IncludeNetworks, NormalizeNetwork, "IP-адреса");
         if (includes.Contains(DisabledIpsetMarker, StringComparer.Ordinal))
-            throw new InvalidDataException("Адрес 203.0.113.113 зарезервирован Flowseal для режима IPSet «none».");
+            throw new InvalidDataException("Адрес 203.0.113.113 зарезервирован сборкой для режима IPSet «none».");
 
         return profile with
         {

@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="CommunityCatalog.Smoke" />
     <ProjectReference Include="..\Zapretiks.Core\Zapretiks.Core.csproj" />
   </ItemGroup>
 </Project>

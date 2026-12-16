@@ -4,7 +4,6 @@
     <sys:String x:Key="Glyph.Home">&#xE80F;</sys:String>
     <sys:String x:Key="Glyph.Catalog">&#xE8A9;</sys:String>
     <sys:String x:Key="Glyph.Library">&#xE8B7;</sys:String>
-    <sys:String x:Key="Glyph.Games">&#xE7FC;</sys:String>
     <sys:String x:Key="Glyph.Settings">&#xE713;</sys:String>
     <sys:String x:Key="Glyph.Folder">&#xE838;</sys:String>
     <sys:String x:Key="Glyph.Search">&#xE721;</sys:String>

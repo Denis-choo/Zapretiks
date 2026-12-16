@@ -17,7 +17,9 @@ internal sealed record Submission(Guid Id, string Status, SolutionProfile Soluti
 
 internal sealed record RejectionRequest(string Reason);
 internal sealed record AuthorSubmission(string LocalId, Guid Id, string Name, string Status, string? RejectionReason);
-internal sealed record CatalogEntry(string LocalId, Submission Latest, [property: JsonRequired] SolutionProfile? Published);
+internal sealed record CatalogEntry(string LocalId, Submission Latest, [property: JsonRequired] SolutionProfile? Published,
+    Guid? AccountId = null, DateTimeOffset? PublishedAt = null, Dictionary<Guid, int>? Ratings = null,
+    DateTimeOffset? RemovedAt = null);
 internal sealed record SubmissionResult(Guid Id, string Status);
 internal enum ReviewResult { Saved, Missing, Conflict }
 
@@ -66,14 +68,20 @@ internal sealed class CatalogStore : IDisposable
     }
 
     public SolutionProfile[] Published() => Published(entries);
-    public Submission[] Pending() => entries.Select(entry => entry.Latest)
+    public Submission[] Pending() => entries.Where(entry => entry.RemovedAt is null).Select(entry => entry.Latest)
         .Where(submission => submission.Status == "pending").ToArray();
-    public AuthorSubmission[] ForAuthor(string author) => entries
-        .Where(entry => string.Equals(entry.Latest.Solution.Author, author, StringComparison.Ordinal))
+    public AuthorSubmission[] ForAuthor(string author, Guid? accountId = null) => entries
+        .Where(entry => BelongsTo(entry, author, accountId))
         .Select(entry => new AuthorSubmission(entry.LocalId, entry.Latest.Id, entry.Latest.Solution.Name,
-            entry.Latest.Status, entry.Latest.RejectionReason)).ToArray();
+            entry.RemovedAt is null ? entry.Latest.Status : "rejected",
+            entry.RemovedAt is null ? entry.Latest.RejectionReason : "Решение снято администратором.")).ToArray();
 
-    public (SubmissionResult Receipt, bool Created) Submit(SolutionProfile input, string author)
+    public CatalogOwnPublication[] ForAccount(Guid accountId) => entries.Where(entry => entry.AccountId == accountId)
+        .Select(entry => new CatalogOwnPublication(entry.LocalId, entry.RemovedAt is null ? entry.Latest.Status : "removed",
+            entry.Latest.RejectionReason, entry.Latest.Solution)).ToArray();
+
+    public (SubmissionResult Receipt, bool Created) Submit(SolutionProfile input, string author,
+        Guid? accountId = null, bool publishImmediately = false)
     {
         if (input.IsDemo || input.IsVerified || input.ReportUrl != null)
             throw new InvalidDataException("На модерацию можно отправить собственное решение с адресами.");
@@ -85,9 +93,11 @@ internal sealed class CatalogStore : IDisposable
 
         lock (writeLock)
         {
-            int index = Array.FindIndex(entries, entry => entry.Latest.Solution.Author.Equals(author, StringComparison.Ordinal) &&
+            int index = Array.FindIndex(entries, entry => BelongsTo(entry, author, accountId) &&
                 entry.LocalId.Equals(normalized.Id, StringComparison.OrdinalIgnoreCase));
             var previous = index < 0 ? null : entries[index];
+            if (previous?.RemovedAt is not null)
+                throw new InvalidDataException("Публикация снята администратором.");
             if (previous is null && entries.Length >= MaxEntries)
                 throw new CatalogCapacityException();
 
@@ -97,10 +107,12 @@ internal sealed class CatalogStore : IDisposable
             if (existing != null && SameContent(existing.Solution, solution))
                 return (new(existing.Id, existing.Status), false);
 
-            var submission = new Submission(Guid.NewGuid(), "pending", solution);
-            var entry = new CatalogEntry(normalized.Id, submission, previous?.Published);
+            var submission = new Submission(Guid.NewGuid(), publishImmediately ? "approved" : "pending", solution);
+            var entry = new CatalogEntry(normalized.Id, submission, publishImmediately ? solution : previous?.Published,
+                accountId, publishImmediately ? DateTimeOffset.UtcNow : previous?.PublishedAt, previous?.Ratings);
             var next = index < 0 ? [.. entries, entry] : (CatalogEntry[])entries.Clone();
             if (index >= 0) next[index] = entry;
+            if (publishImmediately) CheckPublishedSize(next);
             Save(next);
             return (new(submission.Id, submission.Status), true);
         }
@@ -111,7 +123,7 @@ internal sealed class CatalogStore : IDisposable
         lock (writeLock)
         {
             int index = Array.FindIndex(entries, entry => entry.Latest.Id == id);
-            if (index < 0) return ReviewResult.Missing;
+            if (index < 0 || entries[index].RemovedAt is not null) return ReviewResult.Missing;
             var entry = entries[index];
             var target = approve ? "approved" : "rejected";
             if (entry.Latest.Status == target) return ReviewResult.Saved;
@@ -121,13 +133,67 @@ internal sealed class CatalogStore : IDisposable
             next[index] = entry with
             {
                 Latest = entry.Latest with { Status = target, RejectionReason = approve ? null : rejectionReason },
-                Published = approve ? entry.Latest.Solution : entry.Published
+                Published = approve ? entry.Latest.Solution : entry.Published,
+                PublishedAt = approve ? DateTimeOffset.UtcNow : entry.PublishedAt
             };
-            if (approve && JsonSerializer.SerializeToUtf8Bytes(Published(next), Json).Length > MaxPublishedBytes)
-                throw new CatalogCapacityException();
+            if (approve) CheckPublishedSize(next);
             Save(next);
             return ReviewResult.Saved;
         }
+    }
+
+    public CatalogPublicationInfo[] Metadata(AccountStore? accounts) => entries
+        .Where(entry => entry.RemovedAt is null && entry.Published is not null)
+        .Select(entry =>
+        {
+            var solution = entry.Published!;
+            var author = entry.AccountId is { } id ? accounts?.FindAuthor(id) : null;
+            var reviews = entry.Ratings is { Count: > 0 } ? entry.Ratings : null;
+            return new CatalogPublicationInfo(solution.Id, author?.Id, author?.Nickname ?? solution.Author,
+                author?.IsProjectAuthor == true, entry.PublishedAt, reviews?.Values.Average(), reviews?.Count ?? 0);
+        }).ToArray();
+
+    public bool Rate(string id, Guid accountId, int value)
+    {
+        if (value is < 1 or > 5) throw new InvalidDataException("Выберите оценку от 1 до 5.");
+        lock (writeLock)
+        {
+            var index = Array.FindIndex(entries, entry => entry.Published?.Id == id && entry.RemovedAt is null);
+            if (index < 0) return false;
+            var entry = entries[index];
+            if (entry.AccountId == accountId) throw new InvalidDataException("Оценивать можно решения других авторов.");
+            var ratings = entry.Ratings is null ? new() : new Dictionary<Guid, int>(entry.Ratings);
+            if (ratings.TryGetValue(accountId, out var existing) && existing == value) return true;
+            ratings[accountId] = value;
+            var next = (CatalogEntry[])entries.Clone();
+            next[index] = entry with { Ratings = ratings };
+            Save(next);
+            return true;
+        }
+    }
+
+    public bool RemovePublication(string id)
+    {
+        lock (writeLock)
+        {
+            var index = Array.FindIndex(entries, entry => entry.Published?.Id == id);
+            if (index < 0) return false;
+            if (entries[index].RemovedAt is not null) return true;
+            var next = (CatalogEntry[])entries.Clone();
+            next[index] = next[index] with { RemovedAt = DateTimeOffset.UtcNow };
+            Save(next);
+            return true;
+        }
+    }
+
+    private static bool BelongsTo(CatalogEntry entry, string author, Guid? accountId) => accountId is not null
+        ? entry.AccountId == accountId
+        : entry.AccountId is null && entry.Latest.Solution.Author.Equals(author, StringComparison.Ordinal);
+
+    private static void CheckPublishedSize(CatalogEntry[] snapshot)
+    {
+        if (JsonSerializer.SerializeToUtf8Bytes(Published(snapshot), Json).Length > MaxPublishedBytes)
+            throw new CatalogCapacityException();
     }
 
     private static bool SameContent(SolutionProfile previous, SolutionProfile candidate)
@@ -139,7 +205,7 @@ internal sealed class CatalogStore : IDisposable
     }
 
     private static SolutionProfile[] Published(CatalogEntry[] snapshot) => snapshot
-        .Select(entry => entry.Published).OfType<SolutionProfile>()
+        .Where(entry => entry.RemovedAt is null).Select(entry => entry.Published).OfType<SolutionProfile>()
         .OrderByDescending(solution => solution.UpdatedAt).ThenBy(solution => solution.Name, StringComparer.Ordinal).ToArray();
 
     private void Save(CatalogEntry[] next)

@@ -9,7 +9,9 @@ public enum ZapretRuntimeState
     Running
 }
 
-/// <summary>A read-only process snapshot for the connected installation.</summary>
+public sealed record ZapretProcessIdentity(int ProcessId, string ExecutablePath, long CreationTime);
+
+/// <summary>A process snapshot, with counts relative to the connected installation.</summary>
 public sealed record ZapretRuntimeStatus(
     ZapretRuntimeState State,
     int MatchingProcessCount = 0,
@@ -19,6 +21,8 @@ public sealed record ZapretRuntimeStatus(
     DateTimeOffset? CheckedAt = null)
 {
     public bool EnumerationAccessDenied { get; init; }
+    public bool AccessDenied => EnumerationAccessDenied || AccessDeniedProcessCount > 0;
+    public IReadOnlyList<ZapretProcessIdentity> IdentifiedProcesses { get; init; } = [];
 }
 
 public interface IZapretRuntimeInspector

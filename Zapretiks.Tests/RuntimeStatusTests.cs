@@ -10,13 +10,15 @@ internal static class RuntimeStatusTests
         var expected = Path.Combine(root, "bin", "winws.exe");
         var other = Path.Combine(root + "-other", "bin", "winws.exe");
         var nested = Path.Combine(root, "bin", "another", "winws.exe");
-        var source = new FakeProcesses(new(true, [new(other), new(nested)]));
+        var source = new FakeProcesses(new(true, [new(other, ProcessId: 21, CreationTime: 123), new(nested)]));
         var inspector = new FlowsealRuntimeInspector(source);
         var installation = Installation(root);
 
         var unrelated = await inspector.InspectAsync(installation);
         Check(unrelated is { State: ZapretRuntimeState.NotRunning, MatchingProcessCount: 0, OtherProcessCount: 2 },
             "A matching process name or path prefix must not confirm the connected installation.");
+        Check(unrelated.IdentifiedProcesses.Single() == new ZapretProcessIdentity(21, other, 123),
+            "Only processes with verified path, PID, and creation time can be offered for stop.");
 
         source.Snapshot = new(true, [new(expected.ToUpperInvariant()), new(other), new(null, AccessDenied: true)]);
         var running = await inspector.InspectAsync(installation);
@@ -52,7 +54,7 @@ internal static class RuntimeStatusTests
             "An absent installation should stay disconnected.");
         Check((await inspector.InspectAsync(installation with { IsValid = false })).State == ZapretRuntimeState.Unavailable,
             "An invalid installation cannot have a confirmed runtime status.");
-        Check(source.CaptureCount == 0, "Disconnected or invalid installations must avoid process enumeration.");
+        Check(source.CaptureCount == 2, "External runs remain visible without a connected installation.");
         Check((await inspector.InspectAsync(installation)).State == ZapretRuntimeState.NotRunning,
             "Successful empty enumeration should report missing process.");
 

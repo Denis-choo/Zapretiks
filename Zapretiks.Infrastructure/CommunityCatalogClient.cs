@@ -5,7 +5,7 @@ using Zapretiks.Core;
 
 namespace Zapretiks.Infrastructure;
 
-public sealed class CommunityCatalogClient : ICommunityCatalog
+public sealed partial class CommunityCatalogClient : ICommunityCatalog
 {
     private const int MaxCatalogBytes = 8 * 1024 * 1024;
     private readonly HttpClient client;
@@ -19,7 +19,8 @@ public sealed class CommunityCatalogClient : ICommunityCatalog
         this.authorToken = string.IsNullOrWhiteSpace(authorToken) ? null : authorToken;
     }
 
-    public bool CanSubmit => authorToken is not null;
+    public bool CanSubmit => CurrentToken is not null;
+    private string? CurrentToken => login?.Token ?? authorToken;
 
     public static bool IsSupportedEndpoint(Uri? uri) => uri is { IsAbsoluteUri: true }
         && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0
@@ -85,9 +86,9 @@ public sealed class CommunityCatalogClient : ICommunityCatalog
     private HttpRequestMessage AuthorRequest(HttpMethod method)
     {
         if (!CanSubmit)
-            throw new InvalidOperationException("Для работы с заявками нужен ключ автора.");
+            throw new InvalidOperationException("Войдите в аккаунт, чтобы работать с публикациями.");
         var request = new HttpRequestMessage(method, "api/submissions");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", authorToken);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", CurrentToken);
         return request;
     }
 
@@ -107,7 +108,7 @@ public sealed class CommunityCatalogClient : ICommunityCatalog
             .ConfigureAwait(false);
         if (request.Headers.Authorization is not null &&
             response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-            throw new UnauthorizedAccessException("Сервер отклонил ключ автора.");
+            throw new UnauthorizedAccessException("Доступ к публикациям истёк. Войдите в аккаунт снова.");
         if (request.Method == HttpMethod.Post && !response.IsSuccessStatusCode)
         {
             switch (response.StatusCode)

@@ -19,7 +19,7 @@ internal static class SolutionCover
             catch (Exception error) when (IsImageError(error)) { return new(null); }
         }).Bitmap;
 
-    public static async Task<string> ReadFileAsync(string path)
+    public static async Task<string> ReadFileAsync(string path, int maxSide = CoverImageData.MaxSide, int maxBytes = CoverImageData.MaxBytes)
     {
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
@@ -27,15 +27,15 @@ internal static class SolutionCover
             throw new InvalidDataException("Выберите изображение PNG или JPEG размером до 8 МБ.");
         var bytes = new byte[(int)file.Length];
         await file.ReadExactlyAsync(bytes).ConfigureAwait(false);
-        return await Task.Run(() => Encode(bytes)).ConfigureAwait(false);
+        return await Task.Run(() => Encode(bytes, maxSide, maxBytes)).ConfigureAwait(false);
     }
 
-    private static string Encode(byte[] bytes)
+    private static string Encode(byte[] bytes, int maxSide, int maxBytes)
     {
         try
         {
             var source = ReadBitmap(bytes, MaxSourceSide);
-            for (int size = CoverImageData.MaxSide; size >= 120; size = size * 3 / 4)
+            for (int size = maxSide; size >= 120; size = size * 3 / 4)
             {
                 var pixels = Resize(source, size);
                 BitmapEncoder encoder = CoverImageData.IsPng(bytes)
@@ -43,7 +43,7 @@ internal static class SolutionCover
                 using var result = new MemoryStream();
                 encoder.Frames.Add(BitmapFrame.Create(pixels));
                 encoder.Save(result);
-                if (result.Length <= CoverImageData.MaxBytes)
+                if (result.Length <= maxBytes)
                     return Convert.ToBase64String(result.ToArray());
             }
         }

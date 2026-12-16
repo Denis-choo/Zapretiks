@@ -23,15 +23,9 @@ public sealed class FlowsealRuntimeInspector : IZapretRuntimeInspector
     private ZapretRuntimeStatus Inspect(ZapretInstallation? installation, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (installation is null)
-            return new(ZapretRuntimeState.Disconnected);
-
-        if (!installation.IsValid)
-            return new(ZapretRuntimeState.Unavailable);
-
-        var expectedPath = NormalizePath(Path.Combine(installation.Directory, "bin", installation.EngineFileName));
-        if (expectedPath is null)
-            return new(ZapretRuntimeState.Unavailable);
+        var expectedPath = installation is { IsValid: true }
+            ? NormalizePath(Path.Combine(installation.Directory, "bin", installation.EngineFileName)) : null;
+        var installationState = installation is null ? ZapretRuntimeState.Disconnected : ZapretRuntimeState.Unavailable;
 
         RuntimeProcessSnapshot snapshot;
         try
@@ -41,7 +35,7 @@ public sealed class FlowsealRuntimeInspector : IZapretRuntimeInspector
         catch (Exception error) when (error is Win32Exception or InvalidOperationException or UnauthorizedAccessException or IOException)
         {
             // OS errors can contain process details. Only aggregate state leaves this service.
-            return new(ZapretRuntimeState.Unknown, CheckedAt: DateTimeOffset.Now)
+            return new(expectedPath is null ? installationState : ZapretRuntimeState.Unknown, CheckedAt: DateTimeOffset.Now)
             {
                 EnumerationAccessDenied = error is UnauthorizedAccessException ||
                     error is Win32Exception { NativeErrorCode: 5 }
@@ -53,6 +47,7 @@ public sealed class FlowsealRuntimeInspector : IZapretRuntimeInspector
         var other = 0;
         var unresolved = 0;
         var denied = 0;
+        var identified = new List<ZapretProcessIdentity>();
         foreach (var process in snapshot.Processes)
         {
             var path = NormalizePath(process.ExecutablePath);
@@ -66,15 +61,21 @@ public sealed class FlowsealRuntimeInspector : IZapretRuntimeInspector
                 matching++;
             else
                 other++;
+
+            if (path is not null && process.ProcessId > 0 && process.CreationTime > 0)
+                identified.Add(new(process.ProcessId, path, process.CreationTime));
         }
 
-        var state = matching > 0 ? ZapretRuntimeState.Running
+        var state = expectedPath is null ? installationState : matching > 0 ? ZapretRuntimeState.Running
             : !snapshot.EnumerationSucceeded || unresolved > 0 ? ZapretRuntimeState.Unknown
             : ZapretRuntimeState.NotRunning;
-        return new(state, matching, other, unresolved, denied, DateTimeOffset.Now);
+        return new(state, matching, other, unresolved, denied, DateTimeOffset.Now)
+        {
+            IdentifiedProcesses = identified.OrderBy(item => item.ProcessId).ToArray()
+        };
     }
 
-    private static string? NormalizePath(string? path)
+    internal static string? NormalizePath(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
             return null;
@@ -95,7 +96,8 @@ public sealed class FlowsealRuntimeInspector : IZapretRuntimeInspector
     }
 }
 
-internal sealed record RuntimeProcessObservation(string? ExecutablePath, bool AccessDenied = false);
+internal sealed record RuntimeProcessObservation(string? ExecutablePath, bool AccessDenied = false,
+    int ProcessId = 0, long CreationTime = 0);
 internal sealed record RuntimeProcessSnapshot(bool EnumerationSucceeded, IReadOnlyList<RuntimeProcessObservation> Processes);
 
 internal interface IRuntimeProcessSource
@@ -103,8 +105,13 @@ internal interface IRuntimeProcessSource
     RuntimeProcessSnapshot Capture(CancellationToken cancellationToken);
 }
 
-internal sealed class WindowsRuntimeProcessSource : IRuntimeProcessSource
+internal sealed partial class WindowsRuntimeProcessSource : IRuntimeProcessSource
 {
+    private const uint QueryLimited = 0x1000;
+    private const uint SynchronizeAccess = 0x100000;
+    private const uint WaitTimeout = 258;
+    private const int InvalidProcessId = 87, AccessDenied = 5;
+
     public RuntimeProcessSnapshot Capture(CancellationToken cancellationToken) => OperatingSystem.IsWindows()
         ? CaptureWindows(cancellationToken) : new(false, []);
 
@@ -149,38 +156,44 @@ internal sealed class WindowsRuntimeProcessSource : IRuntimeProcessSource
     [SupportedOSPlatform("windows")]
     private static RuntimeProcessObservation? ReadProcess(int processId, string fileName)
     {
-        const uint limitedQueryInformation = 0x1000;
-        const int invalidParameter = 87;
-        const int accessDenied = 5;
-        using var handle = OpenProcess(limitedQueryInformation, false, processId);
+        using var handle = OpenProcess(QueryLimited, false, processId);
         if (handle.IsInvalid)
         {
             var error = Marshal.GetLastWin32Error();
-            return error == invalidParameter ? null : new(null, error == accessDenied);
+            return error == InvalidProcessId ? null : new(null, error == AccessDenied);
         }
 
-        var path = new StringBuilder(32768);
-        var size = path.Capacity;
-        if (!QueryFullProcessImageName(handle, 0, path, ref size))
+        var path = ReadImagePath(handle);
+        if (path is null)
         {
             var error = Marshal.GetLastWin32Error();
-            return HasExited(handle) ? null : new(null, error == accessDenied);
+            return GetExitCodeProcess(handle, out var exited) && exited != 259 ? null : new(null, error == AccessDenied);
         }
 
         if (!GetExitCodeProcess(handle, out var exitCode))
-            return new(null, Marshal.GetLastWin32Error() == accessDenied);
+            return new(null, Marshal.GetLastWin32Error() == AccessDenied);
         if (exitCode != 259)
             return null;
 
         // A PID may have been reused since GetProcessesByName took its snapshot.
-        var executablePath = path.ToString();
-        return Path.GetFileName(executablePath).Equals(fileName, StringComparison.OrdinalIgnoreCase)
-            ? new(executablePath) : null;
+        if (!Path.GetFileName(path).Equals(fileName, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var creationTime = ReadCreationTime(handle);
+        return creationTime == 0
+            ? new(null, Marshal.GetLastWin32Error() == AccessDenied)
+            : new(path, ProcessId: processId, CreationTime: creationTime);
     }
 
-    [SupportedOSPlatform("windows")]
-    private static bool HasExited(SafeProcessHandle handle) =>
-        GetExitCodeProcess(handle, out var exitCode) && exitCode != 259;
+    private static string? ReadImagePath(SafeProcessHandle handle)
+    {
+        var path = new StringBuilder(32768);
+        var size = path.Capacity;
+        return QueryFullProcessImageName(handle, 0, path, ref size) ? path.ToString() : null;
+    }
+
+    private static long ReadCreationTime(SafeProcessHandle handle) =>
+        GetProcessTimes(handle, out var created, out _, out _, out _) ? created : 0;
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern SafeProcessHandle OpenProcess(uint desiredAccess,
@@ -193,5 +206,13 @@ internal sealed class WindowsRuntimeProcessSource : IRuntimeProcessSource
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetProcessTimes(SafeProcessHandle process,
+        out long creation, out long exit, out long kernel, out long user);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetExitCodeProcess(SafeProcessHandle process, out uint exitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint WaitForSingleObject(SafeProcessHandle process, uint milliseconds);
 }

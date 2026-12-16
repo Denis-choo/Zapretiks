@@ -18,6 +18,8 @@ public sealed class FlowsealRuntimeController : IZapretRuntimeController
 
     public FlowsealRuntimeController() : this(new FlowsealRuntimeInspector(), true, @"Local\Zapretiks.Flowseal.Control") { }
 
+    public static bool IsElevated => OperatingSystem.IsWindows() && IsAdministrator();
+
     internal FlowsealRuntimeController(IZapretRuntimeInspector inspector, bool requireElevation, string commandLock)
     {
         this.inspector = inspector;
@@ -49,6 +51,10 @@ public sealed class FlowsealRuntimeController : IZapretRuntimeController
     public Task<RuntimeControlResult> StopAsync(CancellationToken cancellationToken = default) =>
         ExecuteAsync(_ => StopCurrent(), cancellationToken);
 
+    public Task<RuntimeControlResult> StopExternalAsync(IReadOnlyList<ZapretProcessIdentity> targets,
+        CancellationToken cancellationToken = default) =>
+        ExecuteAsync(token => WindowsRuntimeProcessSource.StopExternal(targets, Current?.ProcessId, token), cancellationToken);
+
     private Task<RuntimeControlResult> ExecuteAsync(Func<CancellationToken, RuntimeControlResult> action,
         CancellationToken cancellationToken) => Task.Run(() =>
     {
@@ -78,16 +84,16 @@ public sealed class FlowsealRuntimeController : IZapretRuntimeController
     {
         if (!installation.IsValid || !ProfileValidation.IsStrategyFileName(strategy) ||
             !installation.Strategies.Any(item => Same(item.FileName, strategy)))
-            return new(false, "Выберите доступную стратегию из подключённой папки Flowseal.");
+            return new(false, "Выберите доступную стратегию из подключённой папки сборки.");
         var root = Path.GetFullPath(installation.Directory);
         if (!Path.IsPathFullyQualified(installation.Directory) || root.StartsWith(@"\\", StringComparison.Ordinal) ||
             root.IndexOfAny(['&', '%', '!', '^', '\r', '\n']) >= 0)
             return new(false, "Переместите сборку в локальную папку с обычным именем, например C:\\Zapret.");
         var fresh = new FlowsealInspector().InspectAsync(root, token).GetAwaiter().GetResult();
         if (!fresh.IsValid || !fresh.Strategies.Any(item => Same(item.FileName, strategy)))
-            return new(false, "Файлы сборки изменились. Проверьте папку Flowseal и выберите стратегию ещё раз.");
-        if (requireElevation && OperatingSystem.IsWindows() && !IsAdministrator())
-            return new(false, "Для запуска zapret нужны права администратора. Закройте Zapretiks и откройте его от имени администратора.");
+            return new(false, "Файлы сборки изменились. Проверьте папку сборки и выберите стратегию ещё раз.");
+        if (requireElevation && !IsElevated)
+            return new(false, "Windows не предоставила права для запуска zapret.");
 
         var previous = Current;
         if (action == RuntimeAction.Restart && !ReferenceEquals(previous, expectedRun))
@@ -166,7 +172,7 @@ public sealed class FlowsealRuntimeController : IZapretRuntimeController
                 token.ThrowIfCancellationRequested();
                 job?.Dispose();
                 job = candidate;
-                managed = new(installation.Directory, strategy);
+                managed = new(installation.Directory, strategy) { ProcessId = candidate.EngineProcessId };
                 candidate = null;
             }
         }
@@ -182,7 +188,7 @@ public sealed class FlowsealRuntimeController : IZapretRuntimeController
         if (state.OtherProcessCount > 0)
             return "Уже работает zapret из другой папки. Остановите его перед запуском этой сборки.";
         if (state.MatchingProcessCount > expected)
-            return "В этой папке уже запущен zapret. Остановите его там, где он был включён, и повторите попытку.";
+            return "В этой папке уже запущен zapret. Остановите внешний запуск на «Обзоре» и повторите попытку.";
         if (state.UnresolvedProcessCount > 0 || state.MatchingProcessCount != expected ||
             state.State != (expected == 0 ? ZapretRuntimeState.NotRunning : ZapretRuntimeState.Running))
             return "Не удалось подтвердить состояние zapret. Обновите проверку и повторите попытку.";
@@ -232,6 +238,6 @@ public sealed class FlowsealRuntimeController : IZapretRuntimeController
             "Windows отказала в доступе. Проверьте права администратора и доступ к выбранной папке.",
         Win32Exception windows => $"Windows не смогла выполнить команду (код {windows.NativeErrorCode}).",
         InvalidOperationException => error.Message,
-        _ => "Не удалось прочитать файлы стратегии. Проверьте выбранную папку Flowseal."
+        _ => "Не удалось прочитать файлы стратегии. Проверьте выбранную папку сборки."
     };
 }

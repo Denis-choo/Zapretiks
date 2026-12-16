@@ -1,5 +1,6 @@
 using System.Windows.Input;
 using Zapretiks.Core;
+using Zapretiks.Infrastructure;
 
 namespace Zapretiks.App.ViewModels;
 
@@ -8,7 +9,7 @@ internal sealed class ShellViewModel : ViewModel
     private readonly Session session;
     private readonly CatalogViewModel catalog;
     private readonly LibraryViewModel library;
-    private readonly GamesViewModel games;
+    private readonly AccountViewModel account;
     private readonly (string Key, string Title, ViewModel Page)[] pages;
     private int currentPageIndex;
     private string? notice;
@@ -17,11 +18,7 @@ internal sealed class ShellViewModel : ViewModel
     private bool isOnboarding;
 
     public ShellViewModel(Session session, ICatalogService catalogService, IProfileTransfer transfer,
-        IConfigurationPreview preview, ISteamScanner scanner)
-        : this(session, catalogService, transfer, preview, scanner, null) { }
-
-    public ShellViewModel(Session session, ICatalogService catalogService, IProfileTransfer transfer,
-        IConfigurationPreview preview, ISteamScanner scanner, ICommunityCatalog? community)
+        IConfigurationPreview preview, ICommunityCatalog? community = null)
     {
         this.session = session;
         NavigateCommand = session.Command(parameter =>
@@ -49,37 +46,34 @@ internal sealed class ShellViewModel : ViewModel
             session.Notify("Сохраните или отмените открытый черновик решения.");
             return false;
         }
-        var createProfile = session.Command(() =>
-        {
-            if (OpenLibraryForAction())
-                library.CreateCommand.Execute(null);
-            return Task.CompletedTask;
-        }, () => session.CanSave);
-        var openPreview = session.Command(() =>
-        {
-            if (OpenLibraryForAction())
-                library.ReviewChangesCommand.Execute(null);
-            return Task.CompletedTask;
-        }, () => library.HasItems || library.HasConnectedInstallation);
-        catalog = new CatalogViewModel(session, catalogService, id =>
+        void OpenLibraryItem(string id)
         {
             if (OpenLibraryForAction())
                 library.SelectedItem = library.Items.FirstOrDefault(row =>
                     string.Equals(row.Id, id, StringComparison.OrdinalIgnoreCase));
-        }, community);
-        var browseFromHome = session.Action(() =>
+        }
+        var openAccount = session.Action(() => Navigate("Account"));
+        library.OpenAccountCommand = openAccount;
+        catalog = new CatalogViewModel(session, catalogService, OpenLibraryItem, community) { OpenAccountCommand = openAccount };
+        account = new AccountViewModel(session, community as CommunityCatalogClient, () =>
         {
-            if (session.State.Settings.ZapretDirectory is null)
-            {
-                catalog.ResetFiltersCommand.Execute(null);
-                catalog.SelectedItem = catalog.Items.FirstOrDefault(row => row.IsDemo && !row.IsReference)
-                    ?? catalog.Items.FirstOrDefault();
-            }
-            Navigate("Catalog");
+            library.AccountChanged();
+            catalog.AccountChanged();
+        }, publication =>
+        {
+            if (OpenLibraryForAction())
+                _ = library.EditPublicationAsync(publication);
         });
-        var home = new HomeViewModel(session, browseFromHome, session.Action(() => Navigate("Library")),
-            session.Action(() => Navigate("Settings")), createProfile, openPreview);
-        games = new GamesViewModel(session, scanner);
+        var browseFromHome = session.Command(parameter =>
+        {
+            Navigate("Catalog");
+            if (parameter is ProfileRow row)
+                catalog.OpenDetails(row);
+            else
+                catalog.ResetFiltersCommand.Execute(null);
+            return Task.CompletedTask;
+        });
+        var home = new HomeViewModel(session, catalog, browseFromHome, session.Action(() => Navigate("Settings")));
         var settings = new SettingsViewModel(session, showOnboarding);
 
         pages =
@@ -87,7 +81,7 @@ internal sealed class ShellViewModel : ViewModel
             ("Home", "Обзор", home),
             ("Catalog", "Каталог", catalog),
             ("Library", "Мои решения", library),
-            ("Games", "Игры Steam", games),
+            ("Account", "Аккаунт", account),
             ("Settings", "Настройки", settings)
         ];
 
@@ -98,6 +92,7 @@ internal sealed class ShellViewModel : ViewModel
         };
     }
 
+    public AccountViewModel Account => account;
     public ViewModel CurrentPage => pages[CurrentPageIndex].Page;
     public string PageTitle => pages[CurrentPageIndex].Title;
     public string SelectedPageKey => pages[CurrentPageIndex].Key;
@@ -115,6 +110,7 @@ internal sealed class ShellViewModel : ViewModel
     {
         await Task.WhenAll(session.InitializeAsync(), catalog.LoadAsync());
         initialized = true;
+        catalog.LoadCommunityWhenOpened();
         LoadCurrentPage();
     }
 
@@ -128,6 +124,8 @@ internal sealed class ShellViewModel : ViewModel
         if (index < 0 || index >= pages.Length || !Set(ref currentPageIndex, index, nameof(CurrentPageIndex)))
             return false;
 
+        if (CurrentPage != catalog)
+            catalog.IsDetailOpen = false;
         Raise(nameof(SelectedPageKey));
         Raise(nameof(CurrentPage));
         Raise(nameof(PageTitle));
@@ -142,7 +140,7 @@ internal sealed class ShellViewModel : ViewModel
             catalog.LoadCommunityWhenOpened();
         if (SelectedPageKey == "Library")
             library.RefreshSubmissionsWhenOpened();
-        if (SelectedPageKey == "Games" && session.State.Settings.AutoScanSteam)
-            games.ScanWhenOpened();
+        if (SelectedPageKey == "Account")
+            account.OnOpened();
     }
 }

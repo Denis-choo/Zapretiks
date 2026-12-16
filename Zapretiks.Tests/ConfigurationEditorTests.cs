@@ -7,6 +7,8 @@ internal static class ConfigurationEditorTests
     private const string Strategy = "general.bat";
     private const string Hosts = "list-general-user.txt";
     private const string Excluded = "list-exclude-user.txt";
+    private const string IpSet = "ipset-all.txt";
+    private const string ExcludedIp = "ipset-exclude-user.txt";
 
     public static async Task ApplyAndUndo()
     {
@@ -45,6 +47,118 @@ internal static class ConfigurationEditorTests
         await editor.ApplyAsync(installation, Strategy, [], empty);
         Check(File.ReadAllBytes(hosts).SequenceEqual(manual.Concat(Encoding.ASCII.GetBytes(extra))),
             "Removing every solution preserves manual bytes and later manual edits.");
+    }
+
+    public static async Task StackBundledSolutions()
+    {
+        using var temp = Directory.CreateTempSubdirectory("zapretiks-stacking-").ToCleanup();
+        var bundled = new BundledFlowseal(temp.Path, new FlowsealInspector());
+        var installation = await bundled.PrepareAsync();
+        var editor = new FlowsealConfigurationEditor(Path.Combine(temp.Path, "editor"));
+        string ListPath(string name) => Path.Combine(installation.Directory, "lists", name);
+        var originalIpSet = File.ReadAllBytes(ListPath(IpSet));
+        var originalIpBackup = File.ReadAllBytes(ListPath(IpSet + ".backup"));
+        const string stockHosts = "already.test\n^exact.test\n";
+        const string stockExclusions = "blocked.test\n^only.test\n";
+        File.WriteAllText(ListPath("list-general.txt"), stockHosts);
+        File.WriteAllText(ListPath("list-exclude.txt"), stockExclusions);
+
+        var first = Solution("first", ["SHARED.test.", "a.test", "ALREADY.test.", "under.blocked.test", "only.test",
+                "sub.only.test", "exact.test", "collision.shared-exclusion.test"], ["shared-exclusion.test"],
+            ["192.0.2.7/32", "198.51.100.33/24", "2001:DB8::9/128"], ["198.51.100.0/25", "2001:db8:1::/48"]);
+        var second = Solution("second", ["shared.test", "b.test"], ["shared-exclusion.test"],
+            ["192.0.2.7", "192.0.2.9", "2001:db8:1:1::/64"], ["198.51.100.128/25", "2001:db8:1::/48"]);
+        var selected = new[] { first, second };
+        foreach (var strategy in installation.Strategies)
+        {
+            var plan = await editor.CreateAsync(installation, strategy.FileName, selected);
+            Check(plan.CanApply && plan.Files.Single(f => f.FileName == Hosts).Additions.SequenceEqual(
+                ["a.test", "b.test", "exact.test", "only.test", "shared.test", "sub.only.test"]),
+                $"{strategy.FileName} must respect stock lists and merge domains.");
+            Check(plan.Files.Single(f => f.FileName == Excluded).Additions.SequenceEqual(["shared-exclusion.test"]),
+                $"{strategy.FileName} must merge host exclusions.");
+            Check(plan.Files.Single(f => f.FileName == IpSet).Additions.SequenceEqual(["192.0.2.7", "192.0.2.9", "2001:db8::9"]),
+                $"{strategy.FileName} must merge IPs and drop covered IPv4 and IPv6 networks.");
+            Check(plan.Files.Single(f => f.FileName == ExcludedIp).Additions.SequenceEqual(
+                ["198.51.100.0/25", "198.51.100.128/25", "2001:db8:1::/48"]), $"{strategy.FileName} must merge IP exclusions.");
+            Check(plan.Warnings.Any(w => w.Contains("only.test", StringComparison.Ordinal)) &&
+                plan.Warnings.Any(w => w.Contains("список IP будет выключен", StringComparison.Ordinal)),
+                $"{strategy.FileName} must explain partial overlap and IPSet mode.");
+        }
+        Check(File.ReadAllBytes(ListPath(IpSet)).SequenceEqual(originalIpSet), "The preview must leave the bundled marker in place.");
+        var reviewed = await editor.CreateAsync(installation, Strategy, selected);
+        await editor.ApplyAsync(installation, Strategy, selected, reviewed);
+        Check(!File.ReadAllText(ListPath(IpSet)).Contains("203.0.113.113/32", StringComparison.Ordinal) &&
+            File.ReadAllLines(ListPath(IpSet)).Contains("2001:db8::9"), "The active list should only contain requested IP entries.");
+        var current = await editor.CreateAsync(installation, Strategy, selected);
+        Check(current.CanUndo && !current.CanApply, "The installed lists should be stable on the next calculation.");
+        await editor.UndoAsync(installation, current);
+        Check(File.ReadAllBytes(ListPath(IpSet)).SequenceEqual(originalIpSet), "Undo must restore the IPSet marker.");
+        await editor.ApplyAsync(installation, Strategy, selected, await editor.CreateAsync(installation, Strategy, selected));
+        await editor.ApplyAsync(installation, Strategy, [second], await editor.CreateAsync(installation, Strategy, [second]));
+        Check(File.ReadAllLines(ListPath(Hosts)).Contains("shared.test") && File.ReadAllLines(ListPath(Hosts)).Contains("b.test") &&
+            !File.ReadAllLines(ListPath(Hosts)).Contains("a.test") && File.ReadAllLines(ListPath(IpSet)).Contains("192.0.2.7") &&
+            File.ReadAllLines(ListPath(Excluded)).Contains("shared-exclusion.test"), "Other solutions must keep their shared entries.");
+        await editor.ApplyAsync(installation, Strategy, [], await editor.CreateAsync(installation, Strategy, []));
+        Check(File.ReadAllBytes(ListPath(IpSet)).SequenceEqual(originalIpSet) &&
+            File.ReadAllBytes(ListPath(IpSet + ".backup")).SequenceEqual(originalIpBackup), "The original mode and backup must survive.");
+        Check(File.ReadAllText(ListPath("list-general.txt")) == stockHosts && File.ReadAllText(ListPath("list-exclude.txt")) == stockExclusions,
+            "The base lists are read-only.");
+    }
+
+    public static async Task StrategyScopes()
+    {
+        using var temp = Directory.CreateTempSubdirectory("zapretiks-scopes-").ToCleanup();
+        var (installation, editor) = Setup(temp.Path);
+        var stock = Path.Combine(temp.Path, "lists", "list-general.txt");
+        File.WriteAllText(stock, "duplicate.test\n");
+        File.WriteAllText(Path.Combine(temp.Path, "lists", "list-exclude.txt"), "partial.test\nbroad.test\n^!api.broad.test\n");
+        File.WriteAllText(Path.Combine(temp.Path, Strategy), """
+            rem --ipset="%LISTS%ipset-all.txt"
+            winws2 --template=h --hostlist-exclude="%LISTS%list-exclude.txt" ^
+            --new --template=unused --hostlist-exclude="%LISTS%list-exclude-user.txt" ^
+            --new --hostlist="%LISTS%list-general.txt" --hostlist="%LISTS%list-general-user.txt" --import=h ^
+            --new --hostlist="%LISTS%list-general-user.txt" --import=h ^
+            --new --hostlist="%LISTS%list-general-user.txt"
+            """);
+        var profile = Solution("scopes", ["duplicate.test", "partial.test", "api.broad.test"], ["not-used.test"], ["192.0.2.7"]);
+        var plan = await editor.CreateAsync(installation, Strategy, [profile]);
+        Check(plan.Files.Single(f => f.FileName == Hosts).Additions.SequenceEqual(["api.broad.test", "duplicate.test", "partial.test"]) &&
+            plan.Files.Single(f => f.FileName == Excluded).Additions.Count == 0 && plan.Files.Single(f => f.FileName == IpSet).Additions.Count == 0,
+            "Only active rules count. A match in a subset of rules or a hostlist with exceptions must not drop entries.");
+        Check(plan.Warnings.Any(w => w.Contains("api.broad.test", StringComparison.Ordinal) && w.Contains("часть", StringComparison.Ordinal)),
+            "Uncertain or partial exclusions should be visible.");
+        File.AppendAllText(stock, "# changed after preview\n");
+        await ExpectStale(() => editor.ApplyAsync(installation, Strategy, [profile], plan));
+        Check(!File.Exists(Path.Combine(temp.Path, "lists", Hosts)), "Changes in read-only lists invalidate the reviewed plan.");
+    }
+
+    public static async Task PreserveExternalIpSetEdits()
+    {
+        using var temp = Directory.CreateTempSubdirectory("zapretiks-ipset-edits-").ToCleanup();
+        var (installation, editor) = Setup(temp.Path);
+        var file = Path.Combine(temp.Path, "lists", IpSet);
+        File.AppendAllText(Path.Combine(temp.Path, Strategy), $" --ipset=\"%LISTS%{IpSet}\"");
+        File.WriteAllText(file, "203.0.113.113/32", new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        var selected = new[] { Solution("first", [], networks: ["192.0.2.7"]) };
+        await editor.ApplyAsync(installation, Strategy, selected, await editor.CreateAsync(installation, Strategy, selected));
+        File.AppendAllText(file, "# manual comment");
+        await editor.ApplyAsync(installation, Strategy, [], await editor.CreateAsync(installation, Strategy, []));
+        Check(File.ReadAllLines(file).SequenceEqual(["203.0.113.113/32", "# manual comment"]), "Restore an unterminated marker on its own line.");
+
+        File.WriteAllText(file, "203.0.113.113/32\n", new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        await editor.ApplyAsync(installation, Strategy, selected, await editor.CreateAsync(installation, Strategy, selected));
+        File.AppendAllText(file, "192.0.2.9\n");
+        await editor.ApplyAsync(installation, Strategy, [], await editor.CreateAsync(installation, Strategy, []));
+        Check(File.ReadAllText(file) == "192.0.2.9\n", "An address added outside the block keeps IPSet active after removal.");
+
+        await editor.ApplyAsync(installation, Strategy, selected, await editor.CreateAsync(installation, Strategy, selected));
+        var removedManualAddress = File.ReadAllText(file).Replace("192.0.2.9\n", "# Removed my address\n", StringComparison.Ordinal);
+        File.WriteAllText(file, removedManualAddress);
+        Check(!(await editor.CreateAsync(installation, Strategy, selected)).CanApply, "Removing manual addresses keeps selected IPs targeted.");
+        await editor.ApplyAsync(installation, Strategy, [], await editor.CreateAsync(installation, Strategy, []));
+        Check(File.ReadAllLines(file).SequenceEqual(["203.0.113.113/32", "# Removed my address"]),
+            "Removing all addresses after a manual edit must not enable IPSet any.");
     }
 
     public static async Task ConflictsAndRecovery()
@@ -91,10 +205,11 @@ internal static class ConfigurationEditorTests
         return (new(root, true, "test", [new(Strategy, "General")], []), new(Path.Combine(root, "data")));
     }
 
-    private static InstalledProfile Solution(string id, string[] includes, string[]? excludes = null) =>
+    private static InstalledProfile Solution(string id, string[] includes, string[]? excludes = null,
+        string[]? networks = null, string[]? excludedNetworks = null) =>
         new(new() { Id = id, Name = id, Author = "test", Description = "test", Source = "test", Version = "1",
             UpdatedAt = new(2026, 1, 1), Category = ProfileCategory.Services, IncludeDomains = includes,
-            ExcludeDomains = excludes ?? [] }, true);
+            ExcludeDomains = excludes ?? [], IncludeNetworks = networks ?? [], ExcludeNetworks = excludedNetworks ?? [] }, true);
 
     private static async Task ExpectStale(Func<Task> action)
     {

@@ -50,7 +50,8 @@ internal static class RuntimeControlTests
             if (!external.HasExited) external.Kill();
             await external.WaitForExitAsync();
         }
-        Check((await control.StartAsync(installation, "general.bat")).Succeeded, "Start after stop must succeed.");
+        var afterStop = await control.StartAsync(installation, "general.bat");
+        Check(afterStop.Succeeded, $"Start after stop must succeed. {afterStop.Message}");
         control.Dispose();
         await fixture.AssertNoEngine();
     }
@@ -71,6 +72,42 @@ internal static class RuntimeControlTests
         var stopped = await control.StopAsync();
         Check(stopped.Succeeded, stopped.Message);
         await fixture.AssertNoEngine();
+    }
+
+    public static async Task StopConfirmedExternal()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var fixture = await Fixture.Create(zapret2: true);
+        using var control = fixture.NewController();
+        using var first = LaunchTestEngine();
+        using var second = LaunchTestEngine();
+        try
+        {
+            var status = await new FlowsealRuntimeInspector().InspectAsync(fixture.Installation);
+            var target = status.IdentifiedProcesses.Single(process => process.ProcessId == first.Id);
+            Check(!(await control.StopExternalAsync([target with { CreationTime = target.CreationTime - 1 }])).Succeeded &&
+                !first.HasExited, "A stale identity must not stop a process.");
+            Check(!(await control.StopExternalAsync([target with { ExecutablePath = fixture.Engine + ".other" }])).Succeeded &&
+                !first.HasExited, "The image path must match exactly.");
+            var result = await control.StopExternalAsync([target]);
+            Check(result.Succeeded && first.HasExited && !second.HasExited, "Only the confirmed process should be stopped.");
+        }
+        finally
+        {
+            await End(first);
+            await End(second);
+        }
+
+        Process LaunchTestEngine() => Process.Start(new ProcessStartInfo(fixture.Engine, "--runtime-test-engine")
+        {
+            UseShellExecute = false, CreateNoWindow = true
+        })!;
+
+        static async Task End(Process process)
+        {
+            if (!process.HasExited) process.Kill();
+            await process.WaitForExitAsync();
+        }
     }
 
     public static async Task BackgroundZapret2()

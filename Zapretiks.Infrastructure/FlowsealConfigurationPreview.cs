@@ -1,246 +1,314 @@
 using System.Globalization;
 using System.Net;
 using System.Numerics;
-using System.Text.RegularExpressions;
 using Zapretiks.Core;
 
 namespace Zapretiks.Infrastructure;
 
 public sealed class FlowsealConfigurationPreview : IConfigurationPreview
 {
-    private const int MaxListBytes = 16 * 1024 * 1024;
-    private const string IpsetModeMarker = "203.0.113.113/32";
     private static readonly ListTarget[] Targets =
     [
-        new("list-general-user.txt", "hostlist", profile => profile.IncludeDomains, ProfileValidation.NormalizeDomain),
-        new("list-exclude-user.txt", "hostlist-exclude", profile => profile.ExcludeDomains, ProfileValidation.NormalizeDomain),
-        new("ipset-all.txt", "ipset", profile => profile.IncludeNetworks, ProfileValidation.NormalizeNetwork),
-        new("ipset-exclude-user.txt", "ipset-exclude", profile => profile.ExcludeNetworks, ProfileValidation.NormalizeNetwork)
+        new(new(ListKind.Domains, "list-general-user.txt"), profile => profile.IncludeDomains),
+        new(new(ListKind.DomainExclusions, "list-exclude-user.txt"), profile => profile.ExcludeDomains),
+        new(new(ListKind.Networks, ManagedList.IpSetName), profile => profile.IncludeNetworks),
+        new(new(ListKind.NetworkExclusions, "ipset-exclude-user.txt"), profile => profile.ExcludeNetworks)
     ];
+
+    internal static IReadOnlyList<string> FileNames { get; } = Targets.Select(target => target.Reference.FileName).ToArray();
+    internal static IReadOnlyList<string> UpstreamLists { get; } =
+        ["list-general.txt", "list-exclude.txt", "list-google.txt", "ipset-exclude.txt"];
+    private static readonly HashSet<string> KnownLists = [.. FileNames, .. UpstreamLists];
+
+    internal static IEnumerable<string> ReferencedUpstreamLists(string? strategy) =>
+        FlowsealStrategyLists.Read(strategy, KnownLists).SelectMany(rule => rule).Select(reference => reference.FileName)
+            .Intersect(UpstreamLists);
 
     public Task<ConfigurationPlan> CreateAsync(ZapretInstallation? installation, string? strategyFile,
         IEnumerable<InstalledProfile> profiles, CancellationToken cancellationToken = default) =>
         Task.Run(() => BuildPlanAsync(installation, strategyFile, profiles, cancellationToken), cancellationToken);
-
-    internal static IReadOnlyList<string> FileNames { get; } = Targets.Select(target => target.FileName).ToArray();
 
     internal static async Task<ConfigurationPlan> BuildPlanAsync(ZapretInstallation? installation, string? strategyFile,
         IEnumerable<InstalledProfile> profiles, CancellationToken cancellationToken,
         IReadOnlyDictionary<string, string?>? baseline = null, string? checkedStrategy = null)
     {
         if (installation is not { IsValid: true })
-            return new([], ["Подключите папку Flowseal, чтобы сравнить решения со списками."]);
+            return new([], ["Подключите папку сборки, чтобы сравнить решения со списками."]);
 
         var warnings = new List<string>();
         var enabled = profiles.Where(item => item.IsEnabled).Select(item => item.Profile).ToArray();
-        var demoCount = enabled.Count(profile => profile.IsDemo);
-        if (demoCount > 0)
-            warnings.Add($"Демонстрационные решения исключены из плана ({demoCount}).");
-
+        if (enabled.Any(profile => profile.IsDemo))
+            warnings.Add("Набор включает учебные карточки. Их адреса пропущены.");
         var strategy = installation.Strategies.FirstOrDefault(item =>
             StringComparer.OrdinalIgnoreCase.Equals(item.FileName, strategyFile));
-        var realProfiles = enabled.Where(profile => !profile.IsDemo).Select(ProfileValidation.Normalize).ToArray();
-        var compatible = realProfiles.Where(profile => profile.CompatibleStrategies.Length == 0 ||
+        var real = enabled.Where(profile => !profile.IsDemo).Select(ProfileValidation.Normalize).ToArray();
+        var compatible = real.Where(profile => profile.CompatibleStrategies.Length == 0 ||
             profile.CompatibleStrategies.Contains(strategy?.FileName, StringComparer.OrdinalIgnoreCase)).ToArray();
-        if (compatible.Length < realProfiles.Length)
-            warnings.Add($"Исключены решения, требующие другой стратегии ({realProfiles.Length - compatible.Length}).");
+        if (compatible.Length < real.Length)
+            warnings.Add($"Другая стратегия требуется для решений: {Examples(real.Except(compatible).Select(profile => profile.Name))}.");
 
-        string? strategyText = null;
-        if (baseline is not null)
-            strategyText = checkedStrategy;
-        else if (strategy is not null && ProfileValidation.IsStrategyFileName(strategy.FileName))
+        if (baseline is null && strategy is not null && ProfileValidation.IsStrategyFileName(strategy.FileName))
         {
             try
             {
-                strategyText = await LocalFile.ReadTextAsync(Path.Combine(installation.Directory, strategy.FileName),
+                checkedStrategy = await LocalFile.ReadTextAsync(Path.Combine(installation.Directory, strategy.FileName),
                     256 * 1024, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (LocalFile.IsReadError(exception))
-            {
-                warnings.Add("Файл выбранной стратегии недоступен. Используемые ею списки не проверены.");
-            }
+            catch (Exception error) when (LocalFile.IsReadError(error)) { }
         }
-        else
-            warnings.Add("Выберите стратегию, чтобы проверить, какие списки она использует.");
+        if (checkedStrategy is null)
+            return new([], [.. warnings, "Выберите доступную стратегию запуска, чтобы проверить её списки."]);
 
-        var listsPath = Path.Combine(installation.Directory, "lists");
-        var results = new List<ListResult>(Targets.Length);
+        var rules = FlowsealStrategyLists.Read(checkedStrategy, KnownLists);
+        var texts = baseline ?? await ReadListsAsync(installation.Directory, warnings, cancellationToken).ConfigureAwait(false);
+        var sources = new Dictionary<ListReference, ListContents>();
+        foreach (var reference in rules.SelectMany(rule => rule).Concat(Targets.Select(target => target.Reference)).Distinct())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            sources[reference] = ListContents.Parse(texts.GetValueOrDefault(reference.FileName), reference.Kind);
+        }
+
+        var requested = new Dictionary<ListReference, string[]>();
+        var additions = new Dictionary<ListReference, HashSet<string>>();
+        var duplicates = 0;
         foreach (var target in Targets)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            results.Add(await PreviewListAsync(listsPath, target, compatible, strategyText, warnings, cancellationToken, baseline)
-                .ConfigureAwait(false));
-        }
-
-        if (HasDomainConflict(results[0].Plan.Additions, results[1].Combined) ||
-            HasDomainConflict(results[1].Plan.Additions, results[0].Combined))
-        {
-            warnings.Add("Есть пересечения доменов подключения и исключений. Добавления, полностью покрытые исключениями, пропущены.");
-            results[0] = RemoveAdditions(results[0], results[0].Plan.Additions.Where(
-                domain => ContainsDomainOrParent(results[1].Combined, domain)));
-        }
-
-        if (HasNetworkConflict(results[2].Plan.Additions, results[3].Combined) ||
-            HasNetworkConflict(results[3].Plan.Additions, results[2].Combined))
-        {
-            warnings.Add("Есть пересечения IP-адресов и подсетей. Добавления, полностью покрытые исключениями, пропущены.");
-            results[2] = RemoveAdditions(results[2], CoveredNetworks(results[2].Plan.Additions, results[3].Combined));
-        }
-
-        return new(results.Select(result => result.Plan).ToArray(), warnings);
-    }
-
-    private static async Task<ListResult> PreviewListAsync(string directory, ListTarget target, SolutionProfile[] profiles,
-        string? strategyText, List<string> warnings, CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, string?>? baseline)
-    {
-        var path = Path.Combine(directory, target.FileName);
-        var exists = false;
-        string? contents = null;
-        try
-        {
-            contents = baseline is null
-                ? await LocalFile.ReadTextAsync(path, MaxListBytes, cancellationToken).ConfigureAwait(false)
-                : baseline[target.FileName];
-            exists = contents is not null;
-        }
-        catch (FileNotFoundException) { }
-        catch (Exception exception) when (LocalFile.IsReadError(exception))
-        {
-            warnings.Add($"Не удалось прочитать {target.FileName}. Для этого файла план не рассчитан.");
-            return new(new(target.FileName, File.Exists(path), 0, []), []);
-        }
-
-        var lines = (contents ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Where(line => !line.StartsWith('#'))
-            .ToArray();
-        var existing = lines.Select(target.Normalize).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var additions = profiles.SelectMany(target.Entries).Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(entry => !existing.Contains(entry)).Order(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (additions.Length > 0 && target.Option == "ipset" &&
-            (lines.Length == 0 || contents!.Contains(IpsetModeMarker, StringComparison.Ordinal) ||
-             existing.Contains("203.0.113.113")))
-        {
-            warnings.Add("Добавления IP пропущены: ipset-all.txt отсутствует, пуст или содержит маркер режима «none». Проверьте режим IPSet в Flowseal.");
-            additions = [];
-        }
-
-        if (additions.Length > 0 && strategyText is not null && !ReferencesList(strategyText, target))
-        {
-            warnings.Add($"В выбранной стратегии не найдена ссылка на {target.FileName}. Добавления для него пропущены.");
-            additions = [];
-        }
-
-        existing.UnionWith(additions);
-        return new(new(target.FileName, exists, lines.Length, additions), existing);
-    }
-
-    private static bool ReferencesList(string strategyText, ListTarget target)
-    {
-        var option = Regex.Escape(target.Option);
-        var file = Regex.Escape(target.FileName);
-        var pattern = $"(?:^|[ \\t])--{option}=(?:\"(?:[^\"\\r\\n]*[\\\\/%])?{file}\"|(?:[^\"\\s]*[\\\\/%])?{file})(?=[ \\t\\r\\n]|$)";
-        foreach (var line in strategyText.Split('\n'))
-        {
-            var text = line.TrimStart().TrimStart('@').TrimStart();
-            if (text.StartsWith("::", StringComparison.Ordinal) || text.StartsWith("rem ", StringComparison.OrdinalIgnoreCase) ||
-                text.StartsWith("rem\t", StringComparison.OrdinalIgnoreCase))
+            var reference = target.Reference;
+            var items = compatible.SelectMany(target.Entries).ToArray();
+            var unique = items.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            duplicates += items.Length - unique.Length;
+            requested[reference] = unique;
+            additions[reference] = [];
+            if (unique.Length == 0)
                 continue;
 
-            if (Regex.IsMatch(text, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-                return true;
-        }
-
-        return false;
-    }
-
-    private static ListResult RemoveAdditions(ListResult result, IEnumerable<string> removals)
-    {
-        var removed = removals.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        result.Combined.ExceptWith(removed);
-        return result with { Plan = result.Plan with { Additions = result.Plan.Additions.Where(item => !removed.Contains(item)).ToArray() } };
-    }
-
-    private static bool HasDomainConflict(IReadOnlyList<string> additions, HashSet<string> opposite)
-    {
-        if (additions.Count == 0)
-            return false;
-
-        var addedSet = additions.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return additions.Any(domain => ContainsDomainOrParent(opposite, domain)) ||
-            opposite.Any(domain => ContainsDomainOrParent(addedSet, domain));
-    }
-
-    private static bool ContainsDomainOrParent(HashSet<string> domains, string domain)
-    {
-        while (true)
-        {
-            if (domains.Contains(domain))
-                return true;
-            var separator = domain.IndexOf('.');
-            if (separator < 0)
-                return false;
-            domain = domain[(separator + 1)..];
-        }
-    }
-
-    private static IEnumerable<string> CoveredNetworks(IReadOnlyList<string> additions, IEnumerable<string> opposite)
-    {
-        var excluded = opposite.Select(NetworkRange.Parse).OrderBy(range => range.BitCount).ThenBy(range => range.Start).ToArray();
-        var candidates = additions.Select(text => (Text: text, Range: NetworkRange.Parse(text)))
-            .OrderBy(candidate => candidate.Range.BitCount).ThenBy(candidate => candidate.Range.Start);
-        var index = 0;
-        var previousBitCount = 0;
-        var furthestEnd = BigInteger.MinusOne;
-        foreach (var (text, range) in candidates)
-        {
-            if (range.BitCount != previousBitCount)
+            var scopes = rules.Where(rule => rule.Contains(reference)).ToArray();
+            if (scopes.Length == 0)
             {
-                previousBitCount = range.BitCount;
-                furthestEnd = BigInteger.MinusOne;
+                warnings.Add($"Выбранная стратегия не использует {reference.FileName}. Его адреса пропущены.");
+                continue;
             }
 
-            while (index < excluded.Length && excluded[index].BitCount < range.BitCount)
-                index++;
+            var own = sources[reference];
+            if (reference.FileName == ManagedList.IpSetName && !MayAddIps(own, warnings))
+                continue;
 
-            while (index < excluded.Length && excluded[index].BitCount == range.BitCount && excluded[index].Start <= range.Start)
-                furthestEnd = BigInteger.Max(furthestEnd, excluded[index++].End);
-
-            if (range.End <= furthestEnd)
-                yield return text;
+            // A stock list only makes a user entry redundant when it is present in every rule using that user list.
+            var peers = scopes[0].Where(peer => peer.Kind == reference.Kind && scopes.All(rule => rule.Contains(peer)) &&
+                (peer == reference || !sources[peer].HasHostExemptions));
+            var existing = peers.SelectMany(peer => sources[peer].Entries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            additions[reference].UnionWith(unique.Where(entry => !existing.Contains(entry)));
         }
+
+        foreach (var target in Targets.Where(target => target.Reference.Kind is ListKind.Domains or ListKind.Networks))
+            ExplainConflicts(target, rules, sources, requested[target.Reference], additions, compatible, warnings);
+
+        if (duplicates > 0)
+            warnings.Add($"Совпадающие записи выбранных решений объединены ({duplicates}).");
+        var ipset = Targets.Single(target => target.Reference.Kind == ListKind.Networks).Reference;
+        if (additions[ipset].Count > 0 && ManagedList.IsDisabledIpSet(sources[ipset].Text))
+            warnings.Add("В списке IP будут только адреса выбранных решений. После снятия последнего IP-решения список IP будет выключен.");
+        if (additions[ipset].Count > 0 && checkedStrategy.Contains("%GameFilter", StringComparison.OrdinalIgnoreCase) &&
+            compatible.Any(profile => profile.Category == ProfileCategory.Games && profile.IncludeNetworks.Length > 0))
+            warnings.Add("Список IP действует на портах выбранной стратегии. Дополнительные игровые порты настраиваются через Game Filter в меню service.bat.");
+
+        var files = Targets.Select(target =>
+        {
+            var reference = target.Reference;
+            return new ConfigurationFilePlan(reference.FileName, sources[reference].Text is not null,
+                sources[reference].Count, additions[reference].Order(StringComparer.OrdinalIgnoreCase).ToArray());
+        }).ToArray();
+        return new(files, warnings);
     }
 
-    private static bool HasNetworkConflict(IReadOnlyList<string> additions, IEnumerable<string> opposite)
+    private static async Task<Dictionary<string, string?>> ReadListsAsync(string root, List<string> warnings, CancellationToken token)
     {
-        if (additions.Count == 0)
-            return false;
-
-        var left = additions.Select(NetworkRange.Parse).OrderBy(range => range.BitCount).ThenBy(range => range.Start).ToArray();
-        var right = opposite.Select(NetworkRange.Parse).OrderBy(range => range.BitCount).ThenBy(range => range.Start).ToArray();
-        var leftIndex = 0;
-        var rightIndex = 0;
-        while (leftIndex < left.Length && rightIndex < right.Length)
+        var result = new Dictionary<string, string?>();
+        foreach (var name in KnownLists)
         {
-            var added = left[leftIndex];
-            var other = right[rightIndex];
-            if (added.BitCount < other.BitCount || (added.BitCount == other.BitCount && added.End < other.Start))
-                leftIndex++;
-            else if (added.BitCount > other.BitCount || other.End < added.Start)
-                rightIndex++;
-            else
-                return true;
+            try
+            {
+                result[name] = await LocalFile.ReadTextAsync(Path.Combine(root, "lists", name), ListTransaction.MaxListBytes, token)
+                    .ConfigureAwait(false);
+            }
+            catch (FileNotFoundException) { result[name] = null; }
+            catch (Exception error) when (LocalFile.IsReadError(error))
+            {
+                warnings.Add($"Не удалось прочитать {name}.");
+                result[name] = null;
+            }
         }
+        return result;
+    }
 
+    private static bool MayAddIps(ListContents list, List<string> warnings)
+    {
+        if (list.Text is null)
+            warnings.Add("Файл ipset-all.txt отсутствует. Проверьте папку сборки перед добавлением IP.");
+        else if (ManagedList.IsDisabledIpSet(list.Text))
+            return true;
+        else if (list.Count == 0)
+            warnings.Add("IPSet уже включён в режиме any. Стратегия проверяет любой IP на своих портах, и отдельно добавлять адреса не требуется.");
+        else if (list.Entries.Contains(ManagedList.DisabledIp) ||
+            list.Text.Contains(ManagedList.DisabledIp + "/32", StringComparison.Ordinal) || list.Entries.Count == 0)
+            warnings.Add("В IPSet смешаны режимы или содержимое не распознано. Пользовательские IP пока пропущены.");
+        else
+            return true;
         return false;
     }
 
-    private sealed record ListTarget(string FileName, string Option, Func<SolutionProfile, string[]> Entries,
-        Func<string, string?> Normalize);
+    private static void ExplainConflicts(ListTarget target, IReadOnlyList<HashSet<ListReference>> rules,
+        IReadOnlyDictionary<ListReference, ListContents> sources, string[] requested,
+        Dictionary<ListReference, HashSet<string>> additions, SolutionProfile[] profiles, List<string> warnings)
+    {
+        if (requested.Length == 0)
+            return;
 
-    private sealed record ListResult(ConfigurationFilePlan Plan, HashSet<string> Combined);
+        bool domains = target.Reference.Kind == ListKind.Domains;
+        var opposite = domains ? ListKind.DomainExclusions : ListKind.NetworkExclusions;
+        var coverages = rules.Where(rule => rule.Contains(target.Reference)).Select(rule =>
+        {
+            var excluded = rule.Where(reference => reference.Kind == opposite).ToArray();
+            IEnumerable<string> Entries(ListReference reference) => sources[reference].Entries.Concat(
+                additions.TryGetValue(reference, out var extra) ? extra : Enumerable.Empty<string>());
+            return domains
+                ? Coverage.Domains(excluded.Where(reference => !sources[reference].HasHostExemptions).SelectMany(Entries),
+                    excluded.Where(reference => sources[reference].HasHostExemptions).SelectMany(Entries))
+                : Coverage.Networks(excluded.SelectMany(Entries));
+        }).ToArray();
+        if (coverages.Length == 0)
+            return;
 
-    private readonly record struct NetworkRange(int BitCount, BigInteger Start, BigInteger End)
+        var blocked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var partial = new List<string>();
+        foreach (var address in requested)
+        {
+            if (coverages.All(rule => rule.Covers(address)))
+                blocked.Add(address);
+            else if (coverages.Any(rule => rule.Intersects(address)))
+                partial.Add(address);
+        }
+        if (blocked.Count > 0)
+        {
+            additions[target.Reference].ExceptWith(blocked);
+            var affected = profiles.Where(profile => target.Entries(profile).Any(blocked.Contains)).Select(profile => $"«{profile.Name}»");
+            warnings.Add($"В решениях {Examples(affected)} исключения перекрывают адреса {Examples(blocked)}. Эти записи пропущены.");
+        }
+        if (partial.Count > 0)
+            warnings.Add($"Для {Examples(partial)} исключения могут действовать на часть адресов или правил стратегии.");
+    }
+
+    private static string Examples(IEnumerable<string> values)
+    {
+        var items = values.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        var excerpt = string.Join(", ", items.Take(4));
+        return items.Length > 4 ? $"{excerpt} и ещё {items.Length - 4}" : excerpt;
+    }
+
+    private sealed record ListTarget(ListReference Reference, Func<SolutionProfile, string[]> Entries);
+
+    private sealed record ListContents(string? Text, int Count, HashSet<string> Entries, bool HasHostExemptions)
+    {
+        public static ListContents Parse(string? text, ListKind kind)
+        {
+            var lines = (text ?? "").TrimStart('\uFEFF')
+                .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Where(line => line[0] is not ('#' or ';' or '/')).ToArray();
+            var entries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var hasHostExemptions = false;
+            foreach (var line in lines)
+            {
+                var separator = line.AsSpan().IndexOfAny(' ', '\t');
+                var token = separator < 0 ? line : line[..separator];
+                if (kind is ListKind.Networks or ListKind.NetworkExclusions)
+                {
+                    if (ProfileValidation.NormalizeNetwork(token) is { } network)
+                        entries.Add(network);
+                    continue;
+                }
+
+                var domain = token.TrimStart('^', '!');
+                var flags = token.AsSpan(0, token.Length - domain.Length);
+                if (flags.Contains('!'))
+                    hasHostExemptions = true;
+                else if (domain.Length is > 0 and <= 253 && domain[0] != '.' && domain[^1] != '.' &&
+                    domain.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '-' or '_'))
+                    entries.Add(flags.Contains('^') ? "^" + domain : domain);
+            }
+            return new(text, lines.Length, entries, hasHostExemptions);
+        }
+    }
+
+    private sealed record Coverage(Func<string, bool> Covers, Func<string, bool> Intersects)
+    {
+        public static Coverage Domains(IEnumerable<string> entries, IEnumerable<string> possibleEntries)
+        {
+            var ancestors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var suffixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in entries)
+            {
+                var name = entry.TrimStart('^');
+                if (!entry.StartsWith('^'))
+                    suffixes.Add(name);
+                ancestors.UnionWith(DomainAndParents(name));
+            }
+            // A manual ! entry can override a broader match within that same file.
+            var possibleSuffixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in possibleEntries)
+            {
+                var name = entry.TrimStart('^');
+                if (!entry.StartsWith('^'))
+                    possibleSuffixes.Add(name);
+                ancestors.UnionWith(DomainAndParents(name));
+            }
+
+            bool Covers(string name) => DomainAndParents(name).Any(suffixes.Contains);
+            return new(Covers, name => Covers(name) || ancestors.Contains(name) || DomainAndParents(name).Any(possibleSuffixes.Contains));
+        }
+
+        public static Coverage Networks(IEnumerable<string> entries)
+        {
+            var ranges = new List<NetworkRange>();
+            foreach (var next in entries.Select(NetworkRange.Parse).OrderBy(range => range.Bits).ThenBy(range => range.Start))
+            {
+                if (ranges.Count > 0 && ranges[^1].Bits == next.Bits && next.Start <= ranges[^1].End + 1)
+                    ranges[^1] = ranges[^1] with { End = BigInteger.Max(ranges[^1].End, next.End) };
+                else
+                    ranges.Add(next);
+            }
+
+            bool Matches(string address, bool whole)
+            {
+                var candidate = NetworkRange.Parse(address);
+                int first = 0, last = ranges.Count;
+                while (first < last)
+                {
+                    var middle = first + (last - first) / 2;
+                    var range = ranges[middle];
+                    if (range.Bits < candidate.Bits || range.Bits == candidate.Bits && range.End < candidate.Start)
+                        first = middle + 1;
+                    else
+                        last = middle;
+                }
+                if (first == ranges.Count || ranges[first].Bits != candidate.Bits)
+                    return false;
+                var overlap = ranges[first];
+                return whole ? overlap.Start <= candidate.Start && overlap.End >= candidate.End : overlap.Start <= candidate.End;
+            }
+
+            return new(address => Matches(address, true), address => Matches(address, false));
+        }
+
+        private static IEnumerable<string> DomainAndParents(string name)
+        {
+            yield return name;
+            for (var index = name.IndexOf('.'); index >= 0; index = name.IndexOf('.', index + 1))
+                yield return name[(index + 1)..];
+        }
+    }
+
+    private readonly record struct NetworkRange(int Bits, BigInteger Start, BigInteger End)
     {
         public static NetworkRange Parse(string normalized)
         {

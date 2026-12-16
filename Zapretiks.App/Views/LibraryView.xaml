@@ -16,13 +16,13 @@
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Grid Background="{DynamicResource SurfaceQuietBrush}">
+    <Grid Background="{DynamicResource CanvasBrush}">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="0.94*" MinWidth="330" />
-            <ColumnDefinition Width="1.06*" />
+            <ColumnDefinition Width="0.86*" MinWidth="336" />
+            <ColumnDefinition Width="1.14*" />
         </Grid.ColumnDefinitions>
 
-        <Grid Margin="27,28,24,21" IsEnabled="{Binding IsBrowsing}">
+        <Grid Margin="33,23,24,23" IsEnabled="{Binding IsBrowsing}">
             <Grid.Style>
                 <Style TargetType="Grid">
                     <Style.Triggers>
@@ -39,27 +39,14 @@
             </Grid.RowDefinitions>
             <StackPanel Margin="0,0,0,17">
                 <TextBlock Text="{DynamicResource Shell.Library}" Style="{DynamicResource PageTitleText}"
-                           AutomationProperties.HeadingLevel="Level1" Margin="0,0,0,19" />
+                           AutomationProperties.HeadingLevel="Level1" Margin="0,0,0,16" />
                 <WrapPanel Style="{StaticResource PopulatedLibraryToolbar}">
                     <Button Content="{DynamicResource Library.Create}" Command="{Binding CreateCommand}"
-                            Style="{DynamicResource SecondaryButton}" Margin="0,0,6,6" />
+                            Style="{DynamicResource PrimaryButton}" Margin="0,0,7,6" />
                     <Button Content="{DynamicResource Library.Import}" Command="{Binding ImportCommand}"
                             Style="{DynamicResource GhostButton}" Margin="0,0,5,6"
                             AutomationProperties.Name="{DynamicResource Library.ImportName}" />
                 </WrapPanel>
-                <Button Content="{DynamicResource Library.ShowPreview}" Command="{Binding ClearSelectionCommand}"
-                        HorizontalAlignment="Left" Margin="-9,0,0,0">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding HasItems}" Value="True">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
             </StackPanel>
 
             <Border Grid.Row="1" Style="{StaticResource ProfileListFrame}" VerticalAlignment="Top">
@@ -67,9 +54,26 @@
                          SelectionChanged="OnProfileSelected" Style="{StaticResource ProfileList}"
                          ItemTemplate="{StaticResource ProfileListRow}" AutomationProperties.Name="{DynamicResource Library.List}" />
             </Border>
-            <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="2,14,0,0" AutomationProperties.LiveSetting="Polite">
-                <TextBlock Style="{StaticResource PageMetadata}" Text="{DynamicResource Library.Count}" Margin="0,0,5,0" />
-                <TextBlock Style="{StaticResource PageMetadata}" Text="{Binding Items.Count}" />
+            <StackPanel Grid.Row="2" Margin="0,14,0,0" AutomationProperties.LiveSetting="Polite">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ShowPreview}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Style="{StaticResource PageMetadata}" Margin="2,0,0,9">
+                    <TextBlock.Text>
+                        <MultiBinding StringFormat="Выбрано {0} из {1}">
+                            <Binding Path="CalculationProfileCount" />
+                            <Binding Path="Items.Count" />
+                        </MultiBinding>
+                    </TextBlock.Text>
+                </TextBlock>
+                <Button Content="{DynamicResource Library.Review}" Command="{Binding ReviewChangesCommand}"
+                        Style="{StaticResource PrimaryButton}" />
             </StackPanel>
         </Grid>
 
@@ -95,6 +99,9 @@
                                 <DataTrigger Binding="{Binding IsEditing}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding ShowPreview}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </ScrollViewer.Style>
@@ -107,61 +114,24 @@
                                         <DataTrigger Binding="{Binding HasItems}" Value="False">
                                             <Setter Property="Visibility" Value="Visible" />
                                         </DataTrigger>
-                                        <DataTrigger Binding="{Binding ShowPreview}" Value="True">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                        </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </StackPanel.Style>
                             <TextBlock Text="{DynamicResource Library.WelcomeTitle}" Style="{DynamicResource PageTitleText}"
                                        TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
-                            <TextBlock Text="{DynamicResource Library.WelcomeHint}" Style="{DynamicResource BodyText}"
-                                       Margin="0,10,0,22" />
-                            <Button Content="{DynamicResource Library.CreateFirst}" Command="{Binding CreateCommand}"
-                                    Style="{DynamicResource PrimaryButton}" HorizontalAlignment="Left" />
-                            <Button Content="{DynamicResource Library.OpenCatalog}" Command="{Binding OpenCatalogCommand}"
-                                    Style="{DynamicResource GhostButton}" HorizontalAlignment="Left" Margin="-9,10,0,0" />
+                            <TextBlock Text="Пока нет сохранённых решений" Style="{StaticResource BodyText}" Margin="0,6,0,22" />
+                            <WrapPanel>
+                                <Button Content="{DynamicResource Library.OpenCatalog}" Command="{Binding OpenCatalogCommand}"
+                                        Style="{DynamicResource PrimaryButton}" Margin="0,0,10,8" />
+                                <Button Content="{DynamicResource Library.CreateFirst}" Command="{Binding CreateCommand}" Margin="0,0,10,8" />
+                                <Button Content="Импорт из JSON" Command="{Binding ImportCommand}" Margin="0,0,0,8" />
+                            </WrapPanel>
                             <Button Content="{DynamicResource Library.Review}" Command="{Binding ReviewChangesCommand}"
-                                    HorizontalAlignment="Left" Margin="-9,4,0,0">
+                                    HorizontalAlignment="Left" Margin="0,10,0,0">
                                 <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                    <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding HasConnectedInstallation}" Value="False">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                            <Expander Header="{DynamicResource Library.HaveFile}" Style="{DynamicResource TechnicalDisclosure}" Foreground="{DynamicResource MutedBrush}"
-                                      Margin="0,21,0,0" FontSize="14">
-                                <StackPanel Margin="0,9,0,0">
-                                    <TextBlock Text="{DynamicResource Library.ImportHint}" Style="{DynamicResource BodyText}" />
-                                    <Button Content="{DynamicResource Library.Import}" Command="{Binding ImportCommand}"
-                                            Style="{DynamicResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,10,0,0"
-                                            AutomationProperties.Name="{DynamicResource Library.ImportName}" />
-                                </StackPanel>
-                            </Expander>
-                        </StackPanel>
-
-                        <StackPanel>
-                            <StackPanel.Style>
-                                <Style TargetType="StackPanel">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding ShowPreview}" Value="True">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </StackPanel.Style>
-                            <views:ConfigurationPreviewView />
-                            <Button Content="{DynamicResource Library.Create}" Command="{Binding CreateCommand}"
-                                    HorizontalAlignment="Left" Margin="-9,16,0,0">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HasItems}" Value="True">
                                                 <Setter Property="Visibility" Value="Collapsed" />
                                             </DataTrigger>
                                         </Style.Triggers>
@@ -184,24 +154,20 @@
                                         </Style.Triggers>
                                     </Style>
                                 </StackPanel.Style>
-                                <TextBlock Text="{Binding SelectedItem.StateLabel}" Foreground="{DynamicResource MutedBrush}"
-                                           FontSize="14" Margin="0,0,0,10" />
                                 <Button Content="{Binding SelectedItem.ToggleLabel}" Command="{Binding ToggleCommand}"
-                                        CommandParameter="{Binding SelectedItem}" HorizontalAlignment="Left" Margin="0,0,0,7">
+                                        CommandParameter="{Binding SelectedItem}" HorizontalAlignment="Left">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding SelectedItem.IsEnabled}" Value="True">
-                                                    <Setter Property="Background" Value="Transparent" />
-                                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+                                                    <Setter Property="Background" Value="{StaticResource SecondaryFillBrush}" />
+                                                    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </Button.Style>
                                 </Button>
-                                <Button Content="{DynamicResource Library.Review}" Command="{Binding ReviewChangesCommand}"
-                                        HorizontalAlignment="Left" Style="{StaticResource SecondaryButton}" />
                             </StackPanel>
                             <StackPanel Margin="0,5,0,18">
                                 <StackPanel.Style>
@@ -221,7 +187,8 @@
                             <TextBlock Style="{StaticResource PageNotice}" Text="{Binding StatusMessage}"
                                        AutomationProperties.LiveSetting="Polite" />
 
-                            <Border Margin="0,0,0,16" Padding="14">
+                            <Border Margin="0,0,0,16" Padding="14,6,0,6" BorderThickness="2,0,0,0"
+                                    BorderBrush="{StaticResource BorderBrush}" Background="Transparent" CornerRadius="0">
                                 <Border.Style>
                                     <Style TargetType="Border" BasedOn="{StaticResource CardBorder}">
                                         <Setter Property="Visibility" Value="Collapsed" />
@@ -265,10 +232,9 @@
                                                Margin="0,2,0,0" AutomationProperties.LiveSetting="Polite" />
                                 </StackPanel>
                             </Border>
-                            <TextBlock Text="Для публикации решения запросите ключ автора у владельца каталога."
-                                       Margin="0,0,0,14">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
+                            <Button Content="Войти, чтобы опубликовать" Command="{Binding OpenAccountCommand}" Margin="0,0,0,14">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource NavigationLink}">
                                         <Setter Property="Visibility" Value="Collapsed" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding NeedsAuthorAccess}" Value="True">
@@ -276,8 +242,8 @@
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
+                                </Button.Style>
+                            </Button>
                             <WrapPanel Margin="0,0,0,16">
                                 <Button Content="{DynamicResource Library.Edit}" Command="{Binding EditCommand}" Margin="0,0,6,4">
                                     <Button.Style>
@@ -303,6 +269,23 @@
                         </StackPanel>
                     </Grid>
                 </ScrollViewer>
+
+                <views:ConfigurationPreviewView>
+                    <views:ConfigurationPreviewView.Style>
+                        <Style TargetType="views:ConfigurationPreviewView">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding ShowPreview}" Value="True" />
+                                        <Condition Binding="{Binding IsBrowsing}" Value="True" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </views:ConfigurationPreviewView.Style>
+                </views:ConfigurationPreviewView>
 
                 <views:ProfileEditorView IsVisibleChanged="OnEditorVisibilityChanged">
                     <views:ProfileEditorView.Style>

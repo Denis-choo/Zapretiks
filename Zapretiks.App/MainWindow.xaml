@@ -4,29 +4,33 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:vm="clr-namespace:Zapretiks.App.ViewModels"
         xmlns:views="clr-namespace:Zapretiks.App.Views"
-        Title="Zapretiks" Width="1100" Height="730" MinWidth="850" MinHeight="470"
+        Title="Zapretiks" Width="1140" Height="760" MinWidth="850" MinHeight="470"
         WindowStartupLocation="CenterScreen" ResizeMode="CanResize"
         Icon="Assets/Zapretiks.ico" Style="{StaticResource {x:Type Window}}" Language="ru-RU">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="35" ResizeBorderThickness="6"
+        <shell:WindowChrome CaptionHeight="42" ResizeBorderThickness="6"
                             GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
     </shell:WindowChrome.WindowChrome>
     <Window.Resources>
         <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Resources/Brand.xaml" />
+            </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BooleanVisibility" />
             <DataTemplate DataType="{x:Type vm:HomeViewModel}"><views:HomeView /></DataTemplate>
             <DataTemplate DataType="{x:Type vm:CatalogViewModel}"><views:CatalogView /></DataTemplate>
             <DataTemplate DataType="{x:Type vm:LibraryViewModel}"><views:LibraryView /></DataTemplate>
-            <DataTemplate DataType="{x:Type vm:GamesViewModel}"><views:GamesView /></DataTemplate>
+            <DataTemplate DataType="{x:Type vm:AccountViewModel}"><views:AccountView /></DataTemplate>
             <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><views:SettingsView /></DataTemplate>
 
             <Style x:Key="NavigationTab" TargetType="Button" BasedOn="{StaticResource IconButton}">
                 <Setter Property="Command" Value="{Binding NavigateCommand}" />
-                <Setter Property="Width" Value="44" />
-                <Setter Property="Height" Value="44" />
+                <Setter Property="Width" Value="46" />
+                <Setter Property="Height" Value="46" />
                 <Setter Property="FontSize" Value="20" />
-                <Setter Property="FontWeight" Value="Normal" />
+                <Setter Property="Foreground" Value="{StaticResource SubtleBrush}" />
                 <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="FocusVisualStyle" Value="{StaticResource ButtonKeyboardFocus}" />
                 <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
                 <Setter Property="ToolTipService.Placement" Value="Right" />
                 <Setter Property="ToolTipService.HorizontalOffset" Value="7" />
@@ -36,32 +40,24 @@
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
                             <Grid Background="Transparent">
-                                <Border x:Name="TabBackground" CornerRadius="6"
-                                        Background="Transparent" BorderBrush="Transparent" BorderThickness="1" />
+                                <Border x:Name="TabIndicator" CornerRadius="16" Background="Transparent" />
                                 <TextBlock x:Name="NavGlyph" Text="{TemplateBinding Content}"
                                            Foreground="{TemplateBinding Foreground}" FontFamily="{TemplateBinding FontFamily}"
                                            FontSize="{TemplateBinding FontSize}" HorizontalAlignment="Center"
                                            VerticalAlignment="Center" />
-                                <Border x:Name="TabIndicator" Width="2" Height="16"
-                                        HorizontalAlignment="Left" VerticalAlignment="Center"
-                                        CornerRadius="1" Visibility="Collapsed"
-                                        Background="{StaticResource AccentBrush}" />
+
                             </Grid>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="TabBackground" Property="Background" Value="{StaticResource HoverBrush}" />
+                                    <Setter TargetName="TabIndicator" Property="Background" Value="{StaticResource HoverBrush}" />
                                     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                                 </Trigger>
                                 <Trigger Property="AutomationProperties.ItemStatus" Value="Выбран">
-                                    <Setter TargetName="TabIndicator" Property="Visibility" Value="Visible" />
-                                    <Setter TargetName="TabBackground" Property="Background" Value="{StaticResource AccentSurfaceBrush}" />
-                                    <Setter Property="Foreground" Value="{StaticResource AccentSoftBrush}" />
+                                    <Setter TargetName="TabIndicator" Property="Background" Value="{StaticResource ActiveTabBrush}" />
+                                    <Setter Property="Foreground" Value="#FFFFFF" />
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="TabBackground" Property="Background" Value="{StaticResource PressedBrush}" />
-                                </Trigger>
-                                <Trigger Property="IsKeyboardFocused" Value="True">
-                                    <Setter TargetName="TabBackground" Property="BorderBrush" Value="{StaticResource FocusBrush}" />
+                                    <Setter TargetName="NavGlyph" Property="Opacity" Value="0.75" />
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter TargetName="NavGlyph" Property="Opacity" Value="0.5" />
@@ -74,7 +70,7 @@
 
             <Style x:Key="CaptionButton" TargetType="Button" BasedOn="{StaticResource ChromeButton}">
                 <Setter Property="Width" Value="44" />
-                <Setter Property="Height" Value="35" />
+                <Setter Property="Height" Value="42" />
                 <Setter Property="ToolTipService.InitialShowDelay" Value="600" />
             </Style>
 
@@ -100,20 +96,22 @@
 
     <Grid Background="{StaticResource CanvasBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="35" />
+            <RowDefinition Height="42" />
             <RowDefinition />
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="60" />
+            <ColumnDefinition Width="78" />
             <ColumnDefinition />
         </Grid.ColumnDefinitions>
 
         <Border Grid.ColumnSpan="2" Background="{StaticResource SidebarBrush}"
                 BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="0,0,0,1">
             <Grid>
-                <StackPanel Orientation="Horizontal" Margin="14,0,0,0" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Margin="26,0,0,0" VerticalAlignment="Center">
+                    <Image Source="{StaticResource ZapretiksMark}" Width="26" Height="26" Margin="0,0,14,0"
+                           IsHitTestVisible="False" />
                     <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" Foreground="{StaticResource TextBrush}"
-                               VerticalAlignment="Center" FontSize="14" FontWeight="Bold" />
+                               VerticalAlignment="Center" FontSize="16" FontWeight="Bold" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="MinimizeWindow"
@@ -151,14 +149,14 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
-            <Grid x:Name="NavigationPanel" Margin="0,12" KeyboardNavigation.DirectionalNavigation="Cycle">
+            <Grid x:Name="NavigationPanel" Margin="0,22" KeyboardNavigation.DirectionalNavigation="Cycle">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="50" />
-                    <RowDefinition Height="50" />
-                    <RowDefinition Height="50" />
-                    <RowDefinition Height="50" />
+                    <RowDefinition Height="60" />
+                    <RowDefinition Height="60" />
+                    <RowDefinition Height="60" />
                     <RowDefinition />
-                    <RowDefinition Height="44" />
+                    <RowDefinition Height="57" />
+                    <RowDefinition Height="57" />
                 </Grid.RowDefinitions>
                 <Button Content="{StaticResource Glyph.Home}" CommandParameter="Home" ToolTip="{DynamicResource Shell.Home}">
                     <Button.Style>
@@ -195,12 +193,11 @@
                         </Style>
                     </Button.Style>
                 </Button>
-                <Button Grid.Row="3" Content="{StaticResource Glyph.Games}" CommandParameter="Games"
-                        ToolTip="{DynamicResource Shell.Games}">
+                <Button Grid.Row="4" Content="&#xE77B;" CommandParameter="Account" ToolTip="Аккаунт">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource NavigationTab}">
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding SelectedPageKey}" Value="Games">
+                                <DataTrigger Binding="{Binding SelectedPageKey}" Value="Account">
                                     <Setter Property="AutomationProperties.ItemStatus" Value="Выбран" />
                                 </DataTrigger>
                             </Style.Triggers>

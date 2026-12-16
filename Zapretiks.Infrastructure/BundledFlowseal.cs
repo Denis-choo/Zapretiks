@@ -24,9 +24,9 @@ public sealed class BundledFlowseal(string dataDirectory, FlowsealInspector insp
     private void Unpack(CancellationToken cancellationToken)
     {
         using var source = typeof(BundledFlowseal).Assembly.GetManifestResourceStream("Zapretiks.Flowseal." + Version + ".zip")
-            ?? throw new InvalidDataException("В сборке Zapretiks отсутствует архив Flowseal.");
+            ?? throw new InvalidDataException("В приложении отсутствует архив встроенной сборки zapret.");
         if (Convert.ToHexString(SHA256.HashData(source)) != ArchiveSha256)
-            throw new InvalidDataException("Встроенный архив Flowseal повреждён.");
+            throw new InvalidDataException("Архив встроенной сборки zapret повреждён.");
         source.Position = 0;
 
         var parent = Path.GetDirectoryName(InstallDirectory)!;

@@ -10,13 +10,15 @@ internal sealed class ProfileEditorViewModel : ViewModel
     public const string LocalSource = "Создано в Zapretiks";
     private const int MaxListTextLength = 131072;
     private readonly string profileId;
+    private readonly bool editingPublication;
     private string? coverImage;
     private string? coverError;
     private bool isReadingCover;
 
-    public ProfileEditorViewModel(SolutionProfile? original = null, DesktopDialogs? dialogs = null)
+    public ProfileEditorViewModel(SolutionProfile? original = null, DesktopDialogs? dialogs = null, bool fromPublication = false)
     {
-        OriginalProfile = original;
+        editingPublication = fromPublication;
+        OriginalProfile = fromPublication ? null : original;
         profileId = original?.Id ?? $"local-{Guid.NewGuid():N}";
         Name = original?.Name ?? "";
         Description = original?.Description ?? "";
@@ -57,7 +59,7 @@ internal sealed class ProfileEditorViewModel : ViewModel
     public SolutionProfile? OriginalProfile { get; }
     public bool IsNew => OriginalProfile is null;
     public int ConvertedUrlCount { get; private set; }
-    public string Title => IsNew ? "Новое решение" : "Изменить решение";
+    public string Title => IsNew && !editingPublication ? "Новое решение" : "Изменить решение";
     public string Name { get; set; }
     public string Description { get; set; }
     public string Author { get; set; }

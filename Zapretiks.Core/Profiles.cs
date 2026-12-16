@@ -41,8 +41,12 @@ public sealed record UserSettings(
     bool OnboardingCompleted = false,
     bool RememberPage = false,
     string? LastPage = null,
-    bool AutoScanSteam = false,
-    bool UseExternalFlowseal = false);
+    bool UseExternalFlowseal = false)
+{
+    // Older versions wrote this key. Accept it when restoring a library, then omit it on save.
+    [JsonPropertyName("autoScanSteam"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LegacyScanPreference { get => false; init { } }
+}
 
 public sealed record UserState(UserSettings Settings, InstalledProfile[] Profiles)
 {

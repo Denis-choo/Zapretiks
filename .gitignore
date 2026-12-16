@@ -4,3 +4,6 @@ obj/
 .dotnet/
 artifacts/
 *.user
+*.env
+.env.*
+!.env.example

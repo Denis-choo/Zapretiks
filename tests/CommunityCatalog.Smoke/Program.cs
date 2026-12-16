@@ -15,6 +15,7 @@ internal static partial class Program
 {
     private const string Address = "matchmaking.example.test";
     private const string QueuePath = "api/moderation/submissions";
+    private const string TinyPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9vkAAAAASUVORK5CYII=";
     private sealed record PendingItem(string Id);
 
     [STAThread]
@@ -34,6 +35,8 @@ internal static partial class Program
             try
             {
                 await RunAsync(serverDll, temp.FullName);
+                await CheckAccountsAsync(serverDll, Path.Combine(temp.FullName, "accounts"));
+                await CheckRuntimeAccessAsync(Path.Combine(temp.FullName, "runtime-access"));
                 exit = 0;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); }
@@ -69,7 +72,13 @@ internal static partial class Program
         var readerShell = await OpenAsync(readerStore, readerApi);
         var catalog = Page<CatalogViewModel>(readerShell, "Catalog");
         await Until(() => !catalog.IsRefreshingCommunity, "первая загрузка каталога");
+        Check(catalog.Items.Count == 0 && !catalog.InstallCommand.CanExecute(null), "В новом каталоге нет тестовых карточек.");
+        Execute(catalog.ResetFiltersCommand);
         var author = Page<LibraryViewModel>(authorShell, "Library");
+        Execute(author.ReviewChangesCommand);
+        await Until(() => author.ShowPreview && author.ClosePreviewCommand.CanExecute(null), "проверка пустой библиотеки");
+        Execute(author.ClosePreviewCommand);
+        Check(!author.ShowPreview && !author.HasItems, "После возврата должна открыться пустая библиотека.");
         Execute(author.CreateCommand);
         var editor = author.Editor!;
         editor.Name = "Соединение с тестовым сервером";
@@ -107,7 +116,8 @@ internal static partial class Program
         author.Editor!.Description = "Проверка игрового адреса на тестовой сборке.";
         Execute(author.SaveEditorCommand);
         await Until(() => author.IsBrowsing, "сохранение исправлений");
-        var revision = author.SelectedItem!.Profile;
+        const string cover = TinyPng;
+        var revision = author.SelectedItem!.Profile with { CoverImage = cover };
         Check(await authorApi.SubmitAsync(revision) == SubmissionStatus.Pending, "Исправленная версия должна вернуться на проверку.");
         var second = (await moderator.GetFromJsonAsync<PendingItem[]>(QueuePath))!.Single();
         await DecideAsync(moderator, second.Id, "approve");
@@ -121,8 +131,9 @@ internal static partial class Program
         await Until(() => catalog.Items.Any(r => r.Title == draft.Name), "карточка одобренной версии");
         var card = catalog.Items.Single(r => r.Title == draft.Name);
         Check(card.Id != draft.Id && card.Author == "Автор проверки" && !card.Profile.IsVerified &&
-            card.Profile.Description == revision.Description, "Проверьте идентификатор, подпись автора, версию и статус карточки.");
-        Console.WriteLine("PASS Исправленная версия появилась после одобрения и перезапуска сервера.");
+            card.Profile.Description == revision.Description && card.Profile.CoverImage == cover && card.Cover is not null &&
+            catalog.Items.All(r => !r.IsReference), "Проверьте автора, описание, обложку и место публикации в каталоге.");
+        Console.WriteLine("PASS После одобрения и перезапуска сервера каталог показывает публикацию с обложкой.");
 
         Execute(catalog.InstallCommand, card);
         var reader = Page<LibraryViewModel>(readerShell, "Library");
@@ -145,6 +156,8 @@ internal static partial class Program
         Execute(reader.UndoCommand);
         await Until(() => reader.PreviewPlan is { CanApply: true, CanUndo: false }, "откат изменений");
         Check(!File.Exists(hostsFile), "Откат должен восстановить исходное отсутствие файла.");
+        Execute(reader.ClosePreviewCommand);
+        Check(!reader.ShowPreview && reader.SelectedItem?.Id == card.Id, "Возврат из проверки потерял выбранную карточку.");
         Console.WriteLine("PASS Читатель сохранил решение, проверил адрес, применил его к встроенному Flowseal и откатил запись.");
 
         var update = revision with { Version = "2.0.0", IncludeDomains = ["next.example.test"] };
@@ -170,9 +183,9 @@ internal static partial class Program
         var offlineShell = await OpenAsync(readerStore, readerApi);
         var offlineCatalog = Page<CatalogViewModel>(offlineShell, "Catalog");
         await Until(() => !offlineCatalog.IsRefreshingCommunity, "офлайн-каталог");
-        Check(offlineCatalog.Items.Any(r => r.IsDemo) && Page<LibraryViewModel>(offlineShell, "Library").Items.Single().Id == card.Id,
-            "При отключённом сервере недоступны локальные примеры или библиотека.");
-        Console.WriteLine("PASS Встроенные карточки и сохранённая библиотека доступны после перезапуска клиента офлайн.");
+        Check(offlineCatalog.Items.Count == 0 && Page<LibraryViewModel>(offlineShell, "Library").Items.Single().Id == card.Id,
+            "При отключённом сервере сохранённые решения должны оставаться в библиотеке.");
+        Console.WriteLine("PASS Сохранённая библиотека доступна после перезапуска клиента офлайн.");
     }
 
     private static async Task<ShellViewModel> OpenAsync(JsonUserStore store, ICommunityCatalog api)
@@ -181,7 +194,7 @@ internal static partial class Program
         var session = new Session(store, inspector, new DesktopDialogs(), new LocalLog(store.DataDirectory),
             new FlowsealRuntimeInspector(), new FlowsealRuntimeController(), new BundledFlowseal(store.DataDirectory, inspector));
         var shell = new ShellViewModel(session, new EmbeddedCatalogService(), new JsonProfileTransfer(),
-            new FlowsealConfigurationEditor(store.DataDirectory), new SteamScanner(), api);
+            new FlowsealConfigurationEditor(store.DataDirectory), api);
         await shell.InitializeAsync();
         return shell;
     }

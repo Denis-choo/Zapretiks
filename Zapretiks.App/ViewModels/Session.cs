@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Input;
@@ -43,12 +44,13 @@ internal sealed class Session
         ChooseFolderCommand = Command(ChooseFolderAsync, () => CanChooseFolder);
         UseBundledFlowsealCommand = Command(UseBundledFlowsealAsync, () => CanChooseFolder && CanOfferBundledFlowseal);
         RefreshStatusCommand = Command(RefreshIntegrationAsync,
-            () => State.Settings.ZapretDirectory is not null && !IsRuntimeBusy);
+            () => (State.Settings.ZapretDirectory is not null || CanRequestAccess) && !IsRuntimeBusy);
         RefreshIntegrationCommand = RefreshStatusCommand;
         StartCommand = Command(() => ControlRuntimeAsync(RuntimeAction.Start), () => CanStart);
         SwitchCommand = Command(() => ControlRuntimeAsync(RuntimeAction.Switch), () => CanSwitch);
         RestartCommand = Command(() => ControlRuntimeAsync(RuntimeAction.Restart), () => CanRestart);
         StopCommand = Command(() => ControlRuntimeAsync(RuntimeAction.Stop), () => CanStop);
+        StopExternalCommand = Command(StopExternalAsync, () => !IsRuntimeBusy && ExternalProcesses.Length > 0);
         OpenDataFolderCommand = Action(() =>
         {
             Directory.CreateDirectory(DataDirectory);
@@ -62,8 +64,12 @@ internal sealed class Session
     public UserState State { get; private set; } = UserState.Empty;
     public ZapretInstallation? Installation { get; private set; }
     public ZapretRuntimeStatus RuntimeStatus { get; private set; } = new(ZapretRuntimeState.Disconnected);
+    public bool CanRequestAccess => RuntimeStatus.AccessDenied && runtimeController is ElevatedRuntime;
+    public string? AccessRequestMessage { get; private set; }
     public bool IsCheckingStatus { get; private set; }
     public ManagedZapretRun? ManagedRun { get; private set; }
+    public ZapretProcessIdentity[] ExternalProcesses => RuntimeStatus.IdentifiedProcesses
+        .Where(process => process.ProcessId != ManagedRun?.ProcessId).ToArray();
     public string? RuntimeOperation { get; private set; }
     public string? RuntimeOperationStrategy { get; private set; }
     public bool IsRuntimeBusy => IsPreparingBundledFlowseal || IsCheckingStatus || RuntimeOperation is not null;
@@ -92,6 +98,7 @@ internal sealed class Session
     public ICommand RefreshStatusCommand { get; }
     public ICommand StartCommand { get; }
     public ICommand StopCommand { get; }
+    public ICommand StopExternalCommand { get; }
     public ICommand SwitchCommand { get; }
     public ICommand RestartCommand { get; }
     public ICommand OpenDataFolderCommand { get; }
@@ -99,11 +106,24 @@ internal sealed class Session
     public event Action? Changed;
     public event Action<string, NotificationKind>? Notification;
 
-    public void CheckManagedRun()
+    public async Task MonitorRuntimeAsync()
     {
-        if (ManagedRun is not null && !IsRuntimeBusy && runtimeController.Current is null &&
-            RefreshStatusCommand.CanExecute(null))
-            RefreshStatusCommand.Execute(null);
+        if (!canSave || IsRuntimeBusy || !await stateGate.WaitAsync(0))
+            return;
+        try
+        {
+            var observed = await InspectRuntimeAsync(allowPrompt: false);
+            var run = runtimeController.Current;
+            if (ReferenceEquals(run, ManagedRun) &&
+                (observed with { CheckedAt = RuntimeStatus.CheckedAt, IdentifiedProcesses = RuntimeStatus.IdentifiedProcesses }) == RuntimeStatus &&
+                observed.IdentifiedProcesses.SequenceEqual(RuntimeStatus.IdentifiedProcesses))
+                return;
+            RuntimeStatus = observed;
+            ManagedRun = run;
+            Publish();
+        }
+        catch (Exception error) { log.Write(error); }
+        finally { stateGate.Release(); }
     }
 
     public async Task InitializeAsync()
@@ -204,14 +224,14 @@ internal sealed class Session
             if (!result.IsValid)
             {
                 RejectedFolderDiagnostics = result.Diagnostics;
-                Notify($"Папка Flowseal не подключена. {result.Diagnostics.FirstOrDefault()}", NotificationKind.Warning);
+                Notify($"Не удалось подключить папку. {result.Diagnostics.FirstOrDefault()}", NotificationKind.Warning);
                 Publish();
                 return false;
             }
 
             var useExternal = !StringComparer.OrdinalIgnoreCase.Equals(result.Directory, bundledFlowseal?.InstallDirectory);
             await ConnectAsync(result, useExternal);
-            Notify("Папка Flowseal подключена.", NotificationKind.Success);
+            Notify("Папка сборки подключена.", NotificationKind.Success);
             return true;
         }
         finally
@@ -240,7 +260,7 @@ internal sealed class Session
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
             {
                 log.Write(error);
-                Notify("Не удалось подготовить встроенный Flowseal. Проверьте раздел «Настройки».", NotificationKind.Warning);
+                Notify("Не удалось подготовить встроенную сборку. Проверьте раздел «Настройки».", NotificationKind.Warning);
                 RejectedFolderDiagnostics = [error is InvalidDataException
                     ? error.Message
                     : "Проверьте доступ к папке данных и попробуйте подключить встроенную сборку снова."];
@@ -267,7 +287,7 @@ internal sealed class Session
         };
         await CommitAsync(State with { Settings = settings }, publish: false);
         RejectedFolderDiagnostics = [];
-        await CheckIntegrationAsync(installation);
+        await CheckIntegrationAsync(installation, allowPrompt: true);
     }
 
     public async Task RunExclusiveAsync(Func<Task> operation)
@@ -320,7 +340,7 @@ internal sealed class Session
                     RuntimeAction.Restart => await runtimeController.RestartAsync(Installation!, run!),
                     _ => await runtimeController.StopAsync()
                 };
-                Notify(result.Message, result.Succeeded ? NotificationKind.Success : NotificationKind.Warning);
+                ReportRuntimeResult(result);
             }
             finally
             {
@@ -331,13 +351,37 @@ internal sealed class Session
         });
     }
 
+    private async Task StopExternalAsync()
+    {
+        var targets = ExternalProcesses;
+        if (targets.Length == 0 || !Dialogs.ConfirmExternalStop(targets))
+            return;
+
+        await RunExclusiveAsync(async () =>
+        {
+            if (IsRuntimeBusy)
+                return;
+            RuntimeOperation = "Останавливаем внешний zapret…";
+            Publish();
+            try { ReportRuntimeResult(await runtimeController.StopExternalAsync(targets)); }
+            finally
+            {
+                RuntimeOperation = null;
+                await CheckIntegrationAsync();
+            }
+        });
+    }
+
+    private void ReportRuntimeResult(RuntimeControlResult result) => Notify(result.Message, result.Cancelled
+        ? NotificationKind.Information : result.Succeeded ? NotificationKind.Success : NotificationKind.Warning);
+
     private async Task RefreshIntegrationAsync()
     {
         await stateGate.WaitAsync();
         try
         {
             RejectedFolderDiagnostics = [];
-            await CheckIntegrationAsync();
+            await CheckIntegrationAsync(allowPrompt: true);
         }
         finally
         {
@@ -345,7 +389,40 @@ internal sealed class Session
         }
     }
 
-    private async Task CheckIntegrationAsync(ZapretInstallation? inspectedInstallation = null)
+    private async Task<ZapretRuntimeStatus> InspectRuntimeAsync(bool allowPrompt)
+    {
+        var observed = await runtimeInspector.InspectAsync(Installation);
+        if (runtimeController is not ElevatedRuntime elevated)
+            return observed;
+        if (!observed.AccessDenied)
+        {
+            elevated.CloseInspection();
+            AccessRequestMessage = null;
+            return observed;
+        }
+
+        try
+        {
+            var inspected = await elevated.InspectAsync(Installation, allowPrompt);
+            if (inspected is null)
+                return observed;
+            AccessRequestMessage = inspected.AccessDenied ? "Windows не разрешила проверить zapret." : null;
+            return inspected;
+        }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223)
+        {
+            AccessRequestMessage = "Запрос прав отменён.";
+        }
+        catch (Exception error) when (error is IOException or Win32Exception or UnauthorizedAccessException or
+            InvalidOperationException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            log.Write(error);
+            AccessRequestMessage = "Не удалось проверить zapret с правами администратора.";
+        }
+        return observed;
+    }
+
+    private async Task CheckIntegrationAsync(ZapretInstallation? inspectedInstallation = null, bool allowPrompt = false)
     {
         IsCheckingStatus = true;
         RuntimeStatus = new(ZapretRuntimeState.Unknown);
@@ -354,7 +431,7 @@ internal sealed class Session
         {
             Installation = inspectedInstallation ?? (State.Settings.ZapretDirectory is { } directory
                 ? await inspector.InspectAsync(directory) : null);
-            RuntimeStatus = await runtimeInspector.InspectAsync(Installation);
+            RuntimeStatus = await InspectRuntimeAsync(allowPrompt);
         }
         catch
         {

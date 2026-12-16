@@ -13,7 +13,7 @@ public sealed class FlowsealConfigurationEditor(string dataDirectory) : IConfigu
         Task.Run(async () =>
         {
             if (installation is not { IsValid: true })
-                return new ConfigurationPlan([], ["Подключите папку Flowseal, чтобы проверить изменения."]);
+                return new ConfigurationPlan([], ["Подключите папку сборки, чтобы проверить изменения."]);
             try { return (await ReviewAsync(installation, strategyFile, profiles, cancellationToken)).Plan; }
             catch (Exception error) when (LocalFile.IsReadError(error))
             {
@@ -80,10 +80,13 @@ public sealed class FlowsealConfigurationEditor(string dataDirectory) : IConfigu
         var knownStrategy = ProfileValidation.IsStrategyFileName(strategyFile) && installation.Strategies.Any(
             strategy => string.Equals(strategy.FileName, strategyFile, StringComparison.OrdinalIgnoreCase));
         var strategy = knownStrategy ? ListTransaction.Read(Path.Combine(installation.Directory, strategyFile!), 256 * 1024) : null;
-        if (strategy is null)
-            warnings.Add("Для применения выберите доступную стратегию Flowseal.");
+        var strategyText = strategy is null ? null : Encoding.UTF8.GetString(strategy);
+        var upstreamFiles = FlowsealConfigurationPreview.ReferencedUpstreamLists(strategyText).Order(StringComparer.Ordinal)
+            .ToDictionary(name => name, name => ListTransaction.Read(transaction.ListPath(name)));
+        foreach (var (name, bytes) in upstreamFiles)
+            baseline[name] = bytes is null ? null : Encoding.UTF8.GetString(bytes);
         var plan = await FlowsealConfigurationPreview.BuildPlanAsync(installation, strategyFile, profiles, token,
-            baseline, strategy is null ? null : Encoding.UTF8.GetString(strategy));
+            baseline, strategyText);
         warnings.AddRange(plan.Warnings);
         var details = new List<ConfigurationFilePlan>();
         var edits = new List<ListEdit>();
@@ -93,13 +96,17 @@ public sealed class FlowsealConfigurationEditor(string dataDirectory) : IConfigu
             var desired = file.Additions;
             var additions = desired.Except(list.Owned, StringComparer.OrdinalIgnoreCase).ToArray();
             var removals = list.Owned.Except(desired, StringComparer.OrdinalIgnoreCase).ToArray();
-            details.Add(file with { Exists = list.Original is not null, ExistingCount = file.ExistingCount + list.Owned.Length,
+            details.Add(file with { Exists = list.Original is not null,
+                ExistingCount = file.ExistingCount + list.Owned.Length - (list.RestoresDisabledIpSet ? 1 : 0),
                 Additions = additions, Removals = removals });
+            if (list.RestoresDisabledIpSet && desired.Count == 0)
+                warnings.Add("После снятия последнего IP-решения список IP будет выключен.");
             if (additions.Length + removals.Length > 0)
-                edits.Add(new(file.FileName, list.Original, list.WithEntries(desired)));
+                edits.Add(new(file.FileName, list.Original, list.WithEntries(file.FileName, desired)));
         }
         var revision = Stamp(new { Root = Path.GetFullPath(installation.Directory), Strategy = strategyFile,
             StrategyHash = ListTransaction.Hash(strategy), Files = files.Select(f => ListTransaction.Hash(f.Value)),
+            UpstreamLists = upstreamFiles.Select(file => ListTransaction.Hash(file.Value)),
             Details = details, Journal = journal?.Id });
         return new(new(details, warnings) { CanApply = edits.Count > 0 && strategy is not null, CanUndo = canUndo,
             Revision = revision, UndoRevision = undoStamp }, edits.ToArray());

@@ -25,7 +25,7 @@ internal static class CatalogSnapshot
 
         var revisions = new HashSet<Guid>();
         var publicIds = new HashSet<Guid>();
-        var localIds = new HashSet<(string Author, string LocalId)>();
+        var localIds = new HashSet<(Guid? Account, string Author, string LocalId)>();
         foreach (var entry in entries)
         {
             if (entry?.Latest?.Solution is not { } solution || entry.Latest.Id == Guid.Empty ||
@@ -36,17 +36,20 @@ internal static class CatalogSnapshot
                 throw new InvalidDataException("Некорректная причина отклонения заявки.");
 
             var id = ValidateSolution(solution, entry.LocalId);
-            if (!publicIds.Add(id) || !localIds.Add((solution.Author, entry.LocalId.ToUpperInvariant())))
+            if (!publicIds.Add(id) || entry.AccountId == Guid.Empty ||
+                !localIds.Add((entry.AccountId, entry.AccountId is null ? solution.Author : "", entry.LocalId.ToUpperInvariant())) ||
+                entry.Ratings?.Any(rating => rating.Key == Guid.Empty || rating.Key == entry.AccountId || rating.Value is < 1 or > 5) == true)
                 throw new InvalidDataException("В каталоге повторяется идентификатор решения.");
 
             if (entry.Published is { } published &&
-                (ValidateSolution(published, entry.LocalId) != id || published.Id != solution.Id || published.Author != solution.Author))
+                (ValidateSolution(published, entry.LocalId) != id || published.Id != solution.Id ||
+                    entry.AccountId is null && published.Author != solution.Author))
                 throw new InvalidDataException("Публикация и заявка принадлежат разным решениям.");
             if (entry.Latest.Status == "approved" && (entry.Published is null || !SameProfile(solution, entry.Published)))
                 throw new InvalidDataException("Одобренная заявка не совпадает с опубликованной версией.");
         }
 
-        var publications = entries.Select(entry => entry.Published).OfType<SolutionProfile>();
+        var publications = entries.Where(entry => entry.RemovedAt is null).Select(entry => entry.Published).OfType<SolutionProfile>();
         if (JsonSerializer.SerializeToUtf8Bytes(publications, CatalogStore.Json).Length > CatalogStore.MaxPublishedBytes)
             throw new InvalidDataException("Публичный каталог превышает лимит размера.");
         return entries;
