@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -10,6 +9,7 @@ using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using Zapretiks.Core;
 using Zapretiks.Infrastructure;
+using static Zapretiks.Infrastructure.RuntimeWire;
 
 namespace Zapretiks.App;
 
@@ -20,6 +20,11 @@ internal sealed class ElevatedRuntime(Func<CancellationToken, Task<RuntimeChanne
     private RuntimeChannel? active;
     private RuntimeChannel? inspection;
     private ManagedZapretRun? current;
+
+    internal string? BundledDirectory { get; init; }
+    internal Func<bool>? QuietEnabled { get; init; }
+    internal bool RequireQuietLogin { get; set; }
+    internal bool ScheduledActive => active is { Scheduled: true, IsAlive: true };
 
     public ManagedZapretRun? Current => active?.IsAlive == true ? current : null;
 
@@ -60,7 +65,8 @@ internal sealed class ElevatedRuntime(Func<CancellationToken, Task<RuntimeChanne
                 channel = inspection;
             }
 
-            var request = new RuntimeRequest(RuntimeCommand.Inspect, installation?.Directory,
+            var request = channel.Scheduled ? new RuntimeRequest(RuntimeCommand.Inspect) :
+                new RuntimeRequest(RuntimeCommand.Inspect, installation?.Directory,
                 EngineFileName: installation is { IsValid: true } ? installation.EngineFileName : null);
             return await channel.SendAsync<ZapretRuntimeStatus>(request, token);
         }
@@ -99,12 +105,47 @@ internal sealed class ElevatedRuntime(Func<CancellationToken, Task<RuntimeChanne
                 return new(false, "Внешний zapret уже завершился.");
 
             var channel = active;
-            if (request.Command == RuntimeCommand.Start || external)
-                channel = newChannel = await (openChannel ?? RuntimeChannel.OpenAsync)(token);
+            var starting = request.Command == RuntimeCommand.Start;
+            var bundled = BundledDirectory is not null &&
+                StringComparer.OrdinalIgnoreCase.Equals(BundledDirectory, request.Directory);
+            if (starting && RequireQuietLogin && !bundled)
+                return new(false, "Тихий запуск доступен только для встроенной сборки.");
+            bool scheduled = starting ? bundled && (RequireQuietLogin || QuietEnabled?.Invoke() == true)
+                : !external && channel?.Scheduled == true;
+            LoginInputs? input = null;
+            if (scheduled && request.Command is RuntimeCommand.Start or RuntimeCommand.Restart or RuntimeCommand.Switch)
+            {
+                var strategy = request.Strategy ?? expectedRun?.StrategyFile;
+                if (!bundled || strategy is null)
+                    return new(false, "Проверьте выбранную стратегию встроенной сборки.");
+                try
+                {
+                    input = await Task.Run(() =>
+                    {
+                        if (!BundledFlowseal.IsStockStrategy(BundledDirectory!, strategy))
+                            throw new InvalidDataException("Для фонового запуска выберите неизменённую встроенную стратегию.");
+                        var data = LoginInputs.Read(BundledDirectory!);
+                        data.Validate();
+                        return data;
+                    }, token);
+                }
+                catch (InvalidDataException error) { return new(false, error.Message); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    return new(false, "Не удалось прочитать списки встроенной сборки.");
+                }
+            }
+
+            if (starting || external)
+                channel = newChannel = scheduled ? await RuntimeChannel.OpenLoginAsync(token)
+                    : await (openChannel ?? RuntimeChannel.OpenAsync)(token);
             else if (channel?.IsAlive != true)
                 return new(false, "Запущенная стратегия уже завершилась.");
 
-            var response = await channel.SendAsync<RuntimeResponse>(request, token);
+            var response = await channel.SendAsync<RuntimeResponse>(
+                scheduled ? request with { Directory = null } : request, token, input);
+            if (scheduled && response.Run is { } workerRun)
+                response = response with { Run = workerRun with { Directory = BundledDirectory! } };
             if (!external)
             {
                 if (!ReferenceEquals(active, channel))
@@ -117,6 +158,10 @@ internal sealed class ElevatedRuntime(Func<CancellationToken, Task<RuntimeChanne
                     channel.Dispose();
             }
             return response.Result;
+        }
+        catch (InvalidOperationException error) when (request.Command == RuntimeCommand.Start && newChannel is null)
+        {
+            return new(false, error.Message);
         }
         catch (Win32Exception error) when (error.NativeErrorCode == 1223)
         {
@@ -156,21 +201,37 @@ internal sealed class ElevatedRuntime(Func<CancellationToken, Task<RuntimeChanne
     }
 }
 
-internal enum RuntimeCommand { Start, Switch, Restart, Stop, StopExternal, Inspect }
-
-internal sealed record RuntimeRequest(RuntimeCommand Command, string? Directory = null, string? Strategy = null,
-    ZapretProcessIdentity[]? Targets = null, string? EngineFileName = null);
-
-internal sealed record RuntimeResponse(RuntimeControlResult Result, ManagedZapretRun? Run);
-
-internal sealed class RuntimeChannel(NamedPipeServerStream pipe, Process worker) : IDisposable
+internal sealed class RuntimeChannel(NamedPipeServerStream pipe, Process? worker, SafeProcessHandle? loginProcess = null) : IDisposable
 {
     private const int ConnectTimeout = 12_000;
-    private const int MaxMessageBytes = 256 * 1024;
     internal const string WorkerArgument = "--runtime-worker";
     private const string PipePrefix = "Zapretiks.Runtime.";
 
-    public bool IsAlive => pipe.IsConnected && !worker.HasExited;
+    public bool Scheduled => loginProcess is not null;
+    public bool IsAlive => pipe.IsConnected && (loginProcess is null ? !worker!.HasExited :
+        WindowsRuntimeProcessSource.IsAlive(loginProcess));
+
+    public static async Task<RuntimeChannel> OpenLoginAsync(CancellationToken token)
+    {
+        var server = new NamedPipeServerStream(LoginLocation.PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance | PipeOptions.CurrentUserOnly);
+        try
+        {
+            await Task.Run(LoginTask.Run, token);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(25));
+            await server.WaitForConnectionAsync(timeout.Token);
+            if (!GetNamedPipeClientProcessId(server.SafePipeHandle, out var peer))
+                throw new IOException("Не удалось проверить фоновый компонент.");
+            return new RuntimeChannel(server, null,
+                WindowsRuntimeProcessSource.OpenVerifiedProcess(checked((int)peer), LoginLocation.Executable));
+        }
+        catch
+        {
+            server.Dispose();
+            throw;
+        }
+    }
 
     public static async Task<RuntimeChannel> OpenAsync(CancellationToken token)
     {
@@ -212,10 +273,13 @@ internal sealed class RuntimeChannel(NamedPipeServerStream pipe, Process worker)
         }
     }
 
-    public async Task<T> SendAsync<T>(RuntimeRequest request, CancellationToken token)
+    public async Task<T> SendAsync<T>(RuntimeRequest request, CancellationToken token, LoginInputs? input = null)
     {
-        await WriteAsync(pipe, request, token);
-        return await ReadAsync<T>(pipe, token);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        if (Scheduled) timeout.CancelAfter(TimeSpan.FromSeconds(45));
+        await WriteAsync(pipe, request, timeout.Token);
+        if (input is not null) await WriteAsync(pipe, input, timeout.Token, LoginInputs.MessageLimit);
+        return await ReadAsync<T>(pipe, timeout.Token);
     }
 
     public static async Task<int> RunWorkerAsync(string[] arguments)
@@ -336,33 +400,11 @@ internal sealed class RuntimeChannel(NamedPipeServerStream pipe, Process worker)
         return null;
     }
 
-    private static async Task<T> ReadAsync<T>(PipeStream pipe, CancellationToken token)
-    {
-        var header = new byte[sizeof(int)];
-        await pipe.ReadExactlyAsync(header, token);
-        var length = BinaryPrimitives.ReadInt32LittleEndian(header);
-        if (length is <= 0 or > MaxMessageBytes)
-            throw new InvalidDataException("Invalid runtime message length.");
-        var payload = new byte[length];
-        await pipe.ReadExactlyAsync(payload, token);
-        return JsonSerializer.Deserialize<T>(payload) ?? throw new InvalidDataException("Empty runtime message.");
-    }
-
-    private static async Task WriteAsync<T>(PipeStream pipe, T value, CancellationToken token)
-    {
-        var payload = JsonSerializer.SerializeToUtf8Bytes(value);
-        if (payload.Length > MaxMessageBytes)
-            throw new InvalidDataException("Runtime message is too long.");
-        var header = new byte[sizeof(int)];
-        BinaryPrimitives.WriteInt32LittleEndian(header, payload.Length);
-        await pipe.WriteAsync(header, token);
-        await pipe.WriteAsync(payload, token);
-    }
-
     public void Dispose()
     {
         pipe.Dispose();
-        worker.Dispose();
+        worker?.Dispose();
+        loginProcess?.Dispose();
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]

@@ -55,10 +55,9 @@ internal sealed class AccountEndpoints(AccountStore accounts, IConfigurationSect
 
     private async Task<IResult> SendCodeAsync(AccountEmail input, bool reset, HttpResponse response, CancellationToken token)
     {
-        if (!MailConfigured)
-            return Error(503, "Отправка писем ещё не настроена владельцем каталога.");
         CodeDelivery challenge;
         try { challenge = accounts.IssueCode(input.Email, reset); }
+        catch (EmailAlreadyRegisteredException error) { return Error(409, error.Message); }
         catch (CodeCooldownException cooldown)
         {
             response.Headers.RetryAfter = cooldown.Seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -66,12 +65,17 @@ internal sealed class AccountEndpoints(AccountStore accounts, IConfigurationSect
         }
         catch (InvalidDataException error) { return Error(400, error.Message); }
 
+        if (!MailConfigured)
+        {
+            accounts.CancelCode(challenge.Email, reset, challenge.Code);
+            return Error(503, "Отправка писем ещё не настроена владельцем каталога.");
+        }
         try
         {
             using var message = new MailMessage(new MailAddress(smtp["From"]!, "Zapretiks"), new MailAddress(challenge.Email))
             {
                 Subject = reset ? "Восстановление пароля Zapretiks" : "Регистрация в Zapretiks",
-                Body = MessageBody(challenge, reset)
+                Body = MessageBody(challenge)
             };
             using var mail = new SmtpClient(smtp["Host"]!, smtp.GetValue("Port", 587)) { EnableSsl = true };
             if (smtp["Username"] is { Length: > 0 } user)
@@ -89,14 +93,9 @@ internal sealed class AccountEndpoints(AccountStore accounts, IConfigurationSect
         return Results.Accepted();
     }
 
-    internal static string MessageBody(CodeDelivery delivery, bool reset)
-    {
-        if (delivery.MatchesPurpose)
-            return $"Ваш код: {delivery.Code}\n\nКод действует 10 минут. Никому его не сообщайте.";
-        return reset
-            ? "Аккаунта с этим адресом нет. Откройте «Создать аккаунт» и запросите код регистрации."
-            : "Этот адрес уже зарегистрирован. Войдите в Zapretiks или выберите «Забыли пароль?» на экране входа.";
-    }
+    internal static string MessageBody(CodeDelivery delivery) => delivery.MatchesPurpose
+        ? $"Ваш код: {delivery.Code}\n\nКод действует 10 минут. Никому его не сообщайте."
+        : "Аккаунта с этим адресом нет. Откройте «Создать аккаунт» и запросите код регистрации.";
 
     private static string? Bearer(HttpRequest request) =>
         AuthenticationHeaderValue.TryParse(request.Headers.Authorization.ToString(), out var parsed) &&
@@ -109,6 +108,7 @@ internal sealed class AccountEndpoints(AccountStore accounts, IConfigurationSect
     {
         try { return action(); }
         catch (InvalidDataException error) { return Error(400, error.Message); }
+        catch (EmailAlreadyRegisteredException error) { return Error(409, error.Message); }
         catch (CatalogCapacityException error) { return Error(409, error.Message); }
     }
 }

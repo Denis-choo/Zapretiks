@@ -2,7 +2,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
     <sys:String x:Key="Catalog.SearchName">Поиск по названию, описанию или адресу</sys:String>
-    <sys:String x:Key="Catalog.SearchHint">Найти решение</sys:String>
+    <sys:String x:Key="Catalog.SearchHint">Название, адрес или автор</sys:String>
     <sys:String x:Key="Catalog.Category">Категория</sys:String>
     <sys:String x:Key="Catalog.PublicationName">Раздел каталога</sys:String>
     <sys:String x:Key="Catalog.Empty">Подходящих решений нет</sys:String>
@@ -28,13 +28,13 @@
     <sys:String x:Key="Profile.Conditions">Что учесть</sys:String>
     <sys:String x:Key="Profile.NoEntries">Списки адресов не заполнены.</sys:String>
     <sys:String x:Key="Profile.Verification">Проверка</sys:String>
-    <sys:String x:Key="Profile.Export">Сохранить в файл</sys:String>
+    <sys:String x:Key="Profile.Export">Экспорт в JSON</sys:String>
     <sys:String x:Key="Profile.Remove">Удалить из библиотеки</sys:String>
     <sys:String x:Key="Profile.RemoveShort">Удалить</sys:String>
     <sys:String x:Key="Library.ImportName">Открыть решение из файла JSON</sys:String>
     <sys:String x:Key="Library.Import">Из файла</sys:String>
     <sys:String x:Key="Library.Create">Создать решение</sys:String>
-    <sys:String x:Key="Library.Edit">Редактировать</sys:String>
+    <sys:String x:Key="Library.Edit">Изменить</sys:String>
     <sys:String x:Key="Library.EditorName">Название</sys:String>
     <sys:String x:Key="Library.EditorCategory">Категория</sys:String>
     <sys:String x:Key="Library.EditorDescription">Что должно заработать</sys:String>
@@ -45,11 +45,11 @@
     <sys:String x:Key="Library.EditorNetworks">IP-адреса и подсети</sys:String>
     <sys:String x:Key="Library.EditorExcludedNetworks">Исключения IP</sys:String>
     <sys:String x:Key="Library.EditorStrategies">Совместимые стратегии</sys:String>
-    <sys:String x:Key="Library.EditorStrategiesHint">По одному файлу general*.bat в строке. Пусто — любая стратегия.</sys:String>
+    <sys:String x:Key="Library.EditorStrategiesHint">По одному файлу general*.bat в строке. Оставьте поле пустым для любой стратегии.</sys:String>
     <sys:String x:Key="Library.EditorCompatibility">Условия совместимости</sys:String>
     <sys:String x:Key="Library.EditorAuthor">Автор</sys:String>
     <sys:String x:Key="Library.EditorVersion">Версия решения</sys:String>
-    <sys:String x:Key="Library.EditorSave">Сохранить</sys:String>
+    <sys:String x:Key="Library.EditorSave">Сохранить в библиотеке</sys:String>
     <sys:String x:Key="Library.EditorSaving">Сохраняем…</sys:String>
     <sys:String x:Key="Library.EditorCancel">Отмена</sys:String>
     <sys:String x:Key="Library.Preview">Проверка изменений</sys:String>

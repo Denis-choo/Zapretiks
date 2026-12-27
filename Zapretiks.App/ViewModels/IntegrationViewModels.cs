@@ -50,7 +50,7 @@ internal abstract class IntegrationViewModel : ViewModel
     public string IntegrationDetail => Session.Installation switch
     {
         { IsValid: true } when Session.RejectedFolderDiagnostics.Count > 0 => "Для запуска выбрана прежняя папка.",
-        { IsValid: true, Version: { } version } when !UsesBundledFlowseal => $"Версия {version} · стратегий: {Session.Installation.Strategies.Count}",
+        { IsValid: true, Version: { } version } when !UsesBundledFlowseal => $"Версия {version}, стратегий: {Session.Installation.Strategies.Count}",
         { IsValid: true } => $"Доступно стратегий: {Session.Installation.Strategies.Count}",
         { IsValid: false } => "Проверьте, что архив полностью распакован, или выберите другую папку.",
         _ => "Выберите папку распакованной сборки zapret."
@@ -118,13 +118,12 @@ internal sealed class HomeViewModel : IntegrationViewModel
         {
             Raise(nameof(StatusText));
             Raise(nameof(StatusDetail));
-            Raise(nameof(IsCheckingStatus));
+            Raise(nameof(IsBusy));
             Raise(nameof(IsRunning));
             Raise(nameof(HasManagedRun));
             Raise(nameof(HasExternalRun));
             Raise(nameof(ShowRuntimeControls));
             Raise(nameof(ShowAccessRequest));
-            Raise(nameof(ShowStart));
             Raise(nameof(ShowExternalStopAsPrimary));
             Raise(nameof(ShowExternalStopAsSecondary));
             Raise(nameof(ShowSwitch));
@@ -133,12 +132,12 @@ internal sealed class HomeViewModel : IntegrationViewModel
         };
     }
 
-    public bool IsCheckingStatus => Session.IsCheckingStatus;
+    public bool IsBusy => Session.IsRuntimeBusy;
+    private bool IsCheckingStatus => Session.IsCheckingStatus;
     public bool HasManagedRun => Session.ManagedRun is not null;
     public bool HasExternalRun => Session.ExternalProcesses.Length > 0;
     public bool ShowRuntimeControls => HasConfiguredFolder || HasExternalRun || ShowAccessRequest;
     public bool ShowAccessRequest => Session.CanRequestAccess && !HasManagedRun && !HasExternalRun;
-    public bool ShowStart => HasConfiguredFolder && !HasManagedRun && !HasExternalRun && !ShowAccessRequest;
     public bool ShowExternalStopAsPrimary => HasExternalRun && !HasManagedRun;
     public bool ShowExternalStopAsSecondary => HasExternalRun && HasManagedRun;
     public bool ShowSwitch => Session.ManagedRun is { } run && SelectedStrategy is { } selected &&
@@ -163,7 +162,8 @@ internal sealed class HomeViewModel : IntegrationViewModel
         get
         {
             if (Session.RuntimeOperation is not null)
-                return Session.RuntimeOperationStrategy ?? "";
+                return Session.RuntimeOperationStrategy is { } active &&
+                    !string.Equals(active, SelectedStrategy, StringComparison.OrdinalIgnoreCase) ? active : "";
             if (IsCheckingStatus)
                 return "";
             if (ShowAccessRequest)
@@ -184,11 +184,11 @@ internal sealed class HomeViewModel : IntegrationViewModel
             };
 
             if (ShowExternalStopAsSecondary)
-                detail += $" · Отдельных запусков: {Session.ExternalProcesses.Length}";
+                detail += $" Отдельных запусков: {Session.ExternalProcesses.Length}.";
             if (status.State == ZapretRuntimeState.Running && status.UnresolvedProcessCount > 0)
-                detail += $" · Без доступа: {status.UnresolvedProcessCount}";
+                detail += $" Без доступа: {status.UnresolvedProcessCount}.";
 
-            return detail.TrimStart(' ', '·');
+            return detail.TrimStart();
         }
     }
     public ICommand RefreshStatusCommand => Session.RefreshStatusCommand;
@@ -197,6 +197,7 @@ internal sealed class HomeViewModel : IntegrationViewModel
     public ICommand StopExternalCommand => Session.StopExternalCommand;
     public ICommand SwitchCommand => Session.SwitchCommand;
     public ICommand RestartCommand => Session.RestartCommand;
+    public FilterViewModel Filters => Session.Filters;
     public CatalogViewModel Catalog { get; }
     public ICommand OpenCatalogCommand { get; }
     public ICommand OpenSettingsCommand { get; }
@@ -204,12 +205,14 @@ internal sealed class HomeViewModel : IntegrationViewModel
 
 internal sealed class SettingsViewModel : IntegrationViewModel
 {
-    public SettingsViewModel(Session session, ICommand showOnboarding) : base(session)
+    public SettingsViewModel(Session session, ICommand showOnboarding, StartupViewModel startup) : base(session)
     {
+        Startup = startup;
         ShowOnboardingCommand = showOnboarding;
         session.Changed += Refresh;
     }
 
+    public StartupViewModel Startup { get; }
     public string FolderDisplay => Session.State.Settings.ZapretDirectory ?? "Папка ещё не выбрана";
     public string FolderLabel => UsesBundledFlowseal ? IntegrationTitle : FolderDisplay;
     public bool HasDiagnosticWarning => !HasConnectedInstallation || Diagnostics.Count > 0;

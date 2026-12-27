@@ -7,6 +7,7 @@ public sealed record AuthorSubmission(string LocalId, SubmissionStatus Status, s
 public interface ICommunityCatalog
 {
     bool CanSubmit { get; }
+    bool CanPublishDirectly => false;
     Task<IReadOnlyList<SolutionProfile>> LoadPublishedAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<AuthorSubmission>> LoadMySubmissionsAsync(CancellationToken cancellationToken = default);
     Task<SubmissionStatus> SubmitAsync(SolutionProfile solution, CancellationToken cancellationToken = default);

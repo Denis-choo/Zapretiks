@@ -173,32 +173,34 @@
                         <ToggleButton x:Name="HeaderButton" Content="{TemplateBinding Header}"
                                       ContentTemplate="{TemplateBinding HeaderTemplate}"
                                       IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
-                                      HorizontalContentAlignment="Left" MinHeight="40" Padding="0,9"
+                                      HorizontalContentAlignment="Left" MinHeight="36" Padding="11,7"
+                                      Cursor="Hand" FocusVisualStyle="{StaticResource ButtonKeyboardFocus}"
                                       AutomationProperties.Name="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}">
                             <ToggleButton.Template>
                                 <ControlTemplate TargetType="ToggleButton">
-                                    <Border x:Name="HeaderFace" Background="Transparent" Padding="{TemplateBinding Padding}"
-                                            BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="0,1,0,0">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition />
-                                            </Grid.ColumnDefinitions>
-                                            <Path x:Name="Chevron" Data="M0,0 L4,4 0,8" Width="4" Height="8"
-                                                  Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.5"
-                                                  Stretch="Uniform" Margin="1,0,12,0" VerticalAlignment="Center"
-                                                  RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False" />
-                                            <ContentPresenter Grid.Column="1" VerticalAlignment="Center"
+                                    <Border x:Name="HeaderFace" CornerRadius="8" Padding="{TemplateBinding Padding}"
+                                            Background="#5112172B" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="1">
+                                        <DockPanel>
+                                            <Path x:Name="Chevron" DockPanel.Dock="Right" Data="M0,0 L4,4 8,0" Width="10" Height="6"
+                                                  Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.6"
+                                                  StrokeLineJoin="Round" StrokeEndLineCap="Round" StrokeStartLineCap="Round"
+                                                  Stretch="Uniform" Margin="10,0,2,0" VerticalAlignment="Center"
+                                                  RenderTransformOrigin=".5,.5" IsHitTestVisible="False" />
+                                            <ContentPresenter VerticalAlignment="Center" TextElement.FontWeight="Bold"
                                                               TextElement.Foreground="{DynamicResource MutedBrush}" />
-                                        </Grid>
+                                        </DockPanel>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="HeaderFace" Property="Background" Value="{DynamicResource HoverBrush}" />
                                         </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="HeaderFace" Property="Background" Value="{DynamicResource PressedBrush}" />
+                                        </Trigger>
                                         <Trigger Property="IsChecked" Value="True">
+                                            <Setter TargetName="HeaderFace" Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
                                             <Setter TargetName="Chevron" Property="RenderTransform">
-                                                <Setter.Value><RotateTransform Angle="90" /></Setter.Value>
+                                                <Setter.Value><RotateTransform Angle="180" /></Setter.Value>
                                             </Setter>
                                         </Trigger>
                                         <Trigger Property="IsKeyboardFocused" Value="True">

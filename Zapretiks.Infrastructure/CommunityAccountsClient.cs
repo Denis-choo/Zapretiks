@@ -13,7 +13,6 @@ public sealed class CodeRetryException(TimeSpan delay) : InvalidOperationExcepti
 
 public sealed partial class CommunityCatalogClient
 {
-    private CatalogLogin? login;
     public CatalogAccount? Account => login?.Account;
 
     public Task RequestCodeAsync(string email, bool reset, CancellationToken token = default) =>
@@ -21,18 +20,22 @@ public sealed partial class CommunityCatalogClient
             new AccountEmail(email), authenticate: false, token);
 
     public async Task LoginAsync(AccountCredentials input, CancellationToken token = default) =>
-        login = await ReadLoginAsync("api/account/login", input, token).ConfigureAwait(false);
+        SetLogin(await ReadLoginAsync("api/account/login", input, token).ConfigureAwait(false));
 
     public async Task RegisterAsync(AccountRegistration input, CancellationToken token = default) =>
-        login = await ReadLoginAsync("api/account/register", input, token).ConfigureAwait(false);
+        SetLogin(await ReadLoginAsync("api/account/register", input, token).ConfigureAwait(false));
 
     public Task ResetPasswordAsync(AccountPasswordReset input, CancellationToken token = default) =>
         SendAccountAsync<object>(HttpMethod.Post, "api/account/reset-password", input, authenticate: false, token);
 
     public async Task LogOutAsync(CancellationToken token = default)
     {
-        try { await SendAccountAsync<object>(HttpMethod.Post, "api/account/logout", null, authenticate: true, token).ConfigureAwait(false); }
-        finally { login = null; }
+        var current = login;
+        if (current is null) return;
+        // Forget locally even when the server is unavailable or the app is closed during sign-out.
+        ForgetLogin(current.Token, expired: false);
+        await SendAccountAsync<object>(HttpMethod.Post, "api/account/logout", null, true, token, current)
+            .ConfigureAwait(false);
     }
 
     public async Task UpdateProfileAsync(AccountProfileChange input, CancellationToken token = default)
@@ -42,7 +45,7 @@ public sealed partial class CommunityCatalogClient
             .ConfigureAwait(false);
         if (result?.Id != session.Account.Id)
             throw new InvalidDataException("Сервер вернул другой аккаунт.");
-        login = session with { Account = result };
+        SetAccount(session, result);
     }
 
     public async Task<IReadOnlyList<CatalogPublicationInfo>> LoadMetadataAsync(CancellationToken token = default) =>
@@ -64,6 +67,21 @@ public sealed partial class CommunityCatalogClient
         SendAccountAsync<object>(HttpMethod.Post, $"api/moderation/submissions/{id:D}/{(approve ? "approve" : "reject")}",
             !approve && !string.IsNullOrWhiteSpace(reason) ? new { reason } : null, authenticate: true, token);
 
+    public Task<SolutionDiscussion?> DiscussionAsync(string id, long? before = null, CancellationToken token = default) =>
+        SendAccountAsync<SolutionDiscussion>(HttpMethod.Get, $"api/solutions/{Uri.EscapeDataString(id)}/comments" +
+            (before is null ? "" : $"/{before}"), null, login is not null, token);
+
+    public Task<SolutionDiscussion?> VoteAsync(string id, Guid rulesId, int choice, CancellationToken token = default) =>
+        SendAccountAsync<SolutionDiscussion>(HttpMethod.Put, $"api/solutions/{Uri.EscapeDataString(id)}/vote",
+            new { rulesId, choice }, true, token);
+
+    public Task<SolutionDiscussion?> CommentAsync(string id, string message, long? parentId, CancellationToken token = default) =>
+        SendAccountAsync<SolutionDiscussion>(HttpMethod.Post, $"api/solutions/{Uri.EscapeDataString(id)}/comments",
+            new { message, parentId }, true, token);
+
+    public Task DeleteCommentAsync(string id, long comment, CancellationToken token = default) =>
+        SendAccountAsync<object>(HttpMethod.Delete, $"api/solutions/{Uri.EscapeDataString(id)}/comments/{comment}", null, true, token);
+
     public Task RateAsync(string id, int value, CancellationToken token = default) =>
         SendAccountAsync<object>(HttpMethod.Put, $"api/solutions/{Uri.EscapeDataString(id)}/rating", new CatalogRating(value),
             authenticate: true, token);
@@ -79,7 +97,8 @@ public sealed partial class CommunityCatalogClient
         return response;
     }
 
-    private async Task<T?> SendAccountAsync<T>(HttpMethod method, string path, object? body, bool authenticate, CancellationToken token)
+    private async Task<T?> SendAccountAsync<T>(HttpMethod method, string path, object? body, bool authenticate, CancellationToken token,
+        CatalogLogin? boundSession = null)
         where T : class
     {
         using var request = new HttpRequestMessage(method, path);
@@ -88,7 +107,7 @@ public sealed partial class CommunityCatalogClient
             request.Content = JsonContent.Create(body, options: ProfileJson.Options);
             await request.Content.LoadIntoBufferAsync(token).ConfigureAwait(false);
         }
-        var session = login;
+        var session = boundSession ?? login;
         if (authenticate)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session?.Token ?? authorToken ??
                 throw new InvalidOperationException("Войдите в аккаунт."));
@@ -101,18 +120,24 @@ public sealed partial class CommunityCatalogClient
         {
             if (response.StatusCode == HttpStatusCode.NotFound && method == HttpMethod.Get)
                 return null;
+            if (response.StatusCode == HttpStatusCode.Conflict &&
+                path is "api/account/registration-code" or "api/account/register")
+                throw new EmailAlreadyRegisteredException();
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
             {
                 if (path is "api/account/registration-code" or "api/account/reset-code" &&
                     response.Headers.RetryAfter?.Delta is { } delay && delay.TotalSeconds is > 0 and <= 60)
                     throw new CodeRetryException(delay);
+                if (method == HttpMethod.Post && path.EndsWith("/comments", StringComparison.Ordinal))
+                    throw new InvalidOperationException("Слишком много комментариев. Повторите через минуту.");
                 throw new InvalidOperationException("Слишком много попыток. Повторите через минуту.");
             }
+            if (response.StatusCode == HttpStatusCode.Forbidden) throw new InvalidOperationException("Нет прав на это действие.");
             if (response.StatusCode == HttpStatusCode.Unauthorized && authenticate)
             {
-                if (path is "api/account/me" or "api/account/solutions")
+                if (UsesTatNet || path is "api/account/me" or "api/account/solutions")
                 {
-                    Interlocked.CompareExchange(ref login, null, session);
+                    ForgetLogin(session?.Token, expired: true);
                     throw new UnauthorizedAccessException("Сессия истекла. Войдите снова.");
                 }
                 throw new UnauthorizedAccessException("Недостаточно прав для этого действия.");

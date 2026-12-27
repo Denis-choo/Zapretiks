@@ -1,7 +1,7 @@
 <UserControl x:Class="Zapretiks.App.Views.ConfigurationPreviewView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid Margin="32,29,30,22" MaxWidth="600">
+    <Grid Margin="32,29,30,22" MaxWidth="730">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -179,7 +179,7 @@
                 </Style>
             </Border.Style>
             <WrapPanel>
-                <Button Content="Применить изменения" Command="{Binding ApplyCommand}" Margin="0,0,7,0">
+                <Button Content="{Binding ApplyLabel}" Command="{Binding ApplyCommand}" Margin="0,0,7,0">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
                             <Setter Property="Visibility" Value="Collapsed" />
@@ -191,7 +191,7 @@
                         </Style>
                     </Button.Style>
                 </Button>
-                <Button Content="Отменить запись" Command="{Binding UndoCommand}"
+                <Button Content="{Binding UndoLabel}" Command="{Binding UndoCommand}"
                         ToolTip="Отменить последнюю запись списков" AutomationProperties.Name="Отменить последнюю запись списков">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">

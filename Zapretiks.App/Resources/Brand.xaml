@@ -3,16 +3,26 @@
     <DrawingImage x:Key="ZapretiksMark">
         <DrawingImage.Drawing>
             <DrawingGroup>
-                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H48 V48 H0 Z" />
-                <GeometryDrawing Brush="#503388">
-                    <GeometryDrawing.Pen><Pen Brush="#8061BC" Thickness="2" /></GeometryDrawing.Pen>
-                    <GeometryDrawing.Geometry><RectangleGeometry Rect="2,2,44,44" RadiusX="7" RadiusY="7" /></GeometryDrawing.Geometry>
-                </GeometryDrawing>
-                <GeometryDrawing Geometry="M11,15 H17 L24,24 H36 M11,33 H17 L24,24">
-                    <GeometryDrawing.Pen><Pen Brush="#E9D7FF" Thickness="3.5" StartLineCap="Round" EndLineCap="Round" LineJoin="Round" /></GeometryDrawing.Pen>
-                </GeometryDrawing>
-                <GeometryDrawing Brush="#E8DCFF">
-                    <GeometryDrawing.Geometry><EllipseGeometry Center="35,24" RadiusX="3.5" RadiusY="3.5" /></GeometryDrawing.Geometry>
+                <GeometryDrawing Brush="Transparent" Geometry="M0 0H256V256H0Z"/>
+                <GeometryDrawing Brush="#9361EE" Geometry="M128 4 C184 4 208 4 230 26 C252 48 252 72 252 128
+                    C252 184 252 208 230 230 C208 252 184 252 128 252 C72 252 48 252 26 230
+                    C4 208 4 184 4 128 C4 72 4 48 26 26 C48 4 72 4 128 4Z"/>
+                <GeometryDrawing Brush="#FFFCFF" Geometry="M34 79 C38 56 105 45 169 42
+                    C211 40 221 66 196 94 C173 120 127 143 102 166
+                    C146 152 160 166 188 149 C212 134 234 155 218 178
+                    C195 210 129 192 82 211 C49 224 22 199 47 164
+                    C66 137 112 108 136 85 C104 89 78 101 58 102
+                    C41 104 31 94 34 79Z"/>
+                <GeometryDrawing Geometry="M158 42.6 C110 52 54 76 74 111 C90 138 166 130 159 158
+                    C154 178 107 200 76 213 C132 199 202 171 181 135
+                    C164 106 85 117 97 91 C104 76 136 57 158 42.6Z">
+                    <GeometryDrawing.Brush>
+                        <LinearGradientBrush StartPoint=".34,0" EndPoint=".66,1">
+                            <GradientStop Color="#B591FA" Offset="0"/>
+                            <GradientStop Color="#DAB9FF" Offset=".49"/>
+                            <GradientStop Color="#B591FA" Offset="1"/>
+                        </LinearGradientBrush>
+                    </GeometryDrawing.Brush>
                 </GeometryDrawing>
             </DrawingGroup>
         </DrawingImage.Drawing>

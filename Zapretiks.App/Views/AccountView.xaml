@@ -1,5 +1,7 @@
 <UserControl x:Class="Zapretiks.App.Views.AccountView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:core="clr-namespace:Zapretiks.Core;assembly=Zapretiks.Core"
+             xmlns:ui="clr-namespace:Zapretiks.App"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <UserControl.Resources>
         <ResourceDictionary>
@@ -7,6 +9,70 @@
                 <ResourceDictionary Source="PageParts.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="Show" />
+            <LinearGradientBrush x:Key="TabAccent" StartPoint="0,0" EndPoint="1,0">
+                <GradientStop Color="#B884FF" Offset="0"/>
+                <GradientStop Color="#F652D9" Offset="1"/>
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="IdentityWash" StartPoint="0,.4" EndPoint="1,.95">
+                <GradientStop Color="#3E265E" Offset="0"/>
+                <GradientStop Color="#2A204A" Offset=".42"/>
+                <GradientStop Color="#352560" Offset=".76"/>
+                <GradientStop Color="#443375" Offset="1"/>
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="Silk" StartPoint=".05,.94" EndPoint=".94,.24">
+                <GradientStop Color="#00211A39" Offset="0"/>
+                <GradientStop Color="#384F39BC" Offset=".35"/>
+                <GradientStop Color="#9A8459EC" Offset=".67"/>
+                <GradientStop Color="#C7D375EF" Offset="1"/>
+            </LinearGradientBrush>
+            <Style x:Key="PortraitAction" TargetType="Button">
+                <Setter Property="Width" Value="108"/>
+                <Setter Property="Height" Value="108"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{StaticResource ButtonKeyboardFocus}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid Background="Transparent">
+                                <Ellipse x:Name="Rim" Stroke="#AECAAAF9" StrokeThickness="2" Fill="#3A100B28" />
+                                <Grid Margin="6">
+                                    <Grid.Clip><EllipseGeometry Center="48,48" RadiusX="48" RadiusY="48"/></Grid.Clip>
+                                    <Ellipse Fill="{StaticResource AvatarFill}"/>
+                                    <TextBlock Text="{Binding Initial}" FontSize="43" FontWeight="ExtraBold"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White"/>
+                                    <Ellipse RenderOptions.BitmapScalingMode="HighQuality">
+                                        <Ellipse.Fill><ImageBrush ImageSource="{Binding Avatar}" Stretch="UniformToFill"/></Ellipse.Fill>
+                                    </Ellipse>
+                                </Grid>
+                                <Grid x:Name="Camera" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                      Width="36" Height="36" RenderTransformOrigin=".5,.5">
+                                    <Ellipse Fill="#F2EAFE" Stroke="#352452" StrokeThickness="3"/>
+                                    <Path Style="{StaticResource LineMark}" Data="{StaticResource Mark.Camera}" Stroke="#442965"/>
+                                </Grid>
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Rim" Property="Stroke" Value="#F3D0FF"/>
+                                    <Setter TargetName="Camera" Property="ui:Motion.Scale" Value="1.11"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Camera" Property="ui:Motion.Scale" Value=".94"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="TabCount" TargetType="Border">
+                <Setter Property="CornerRadius" Value="12"/>
+                <Setter Property="MinWidth" Value="26"/>
+                <Setter Property="Padding" Value="6,2"/>
+                <Setter Property="Margin" Value="9,0,0,0"/>
+                <Setter Property="Background" Value="#373056"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="TextElement.FontSize" Value="13"/>
+                <Setter Property="TextElement.Foreground" Value="{StaticResource AccentSoftBrush}"/>
+            </Style>
             <Style x:Key="FieldLabel" TargetType="Label">
                 <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
                 <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
@@ -38,7 +104,7 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="PasswordBox">
-                            <Border x:Name="Outline" CornerRadius="10" BorderThickness="1"
+                            <Border x:Name="Outline" CornerRadius="9" BorderThickness="1"
                                     Background="{StaticResource FieldBrush}" BorderBrush="{StaticResource BorderBrush}">
                                 <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Center" />
                             </Border>
@@ -57,7 +123,7 @@
         </ResourceDictionary>
     </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid Margin="36,20,36,22" MaxWidth="1020">
+        <Grid Margin="36,20,36,22" MaxWidth="1150">
             <TextBlock Text="Нет подключения к каталогу." HorizontalAlignment="Center" VerticalAlignment="Center">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
@@ -84,166 +150,227 @@
                            AutomationProperties.HeadingLevel="Level1" Margin="0,0,0,8" />
                 <Label Content="Почта" Target="{Binding ElementName=EmailInput}" Style="{StaticResource FieldLabel}" />
                 <TextBox x:Name="EmailInput" MaxLength="254" MinHeight="44" TextChanged="EmailChanged" />
-                <StackPanel x:Name="CodeForm" Visibility="Collapsed">
-                    <Label Content="Код из письма" Target="{Binding ElementName=CodeInput}" Style="{StaticResource FieldLabel}" />
+                <StackPanel x:Name="ExistingAccount" Visibility="{Binding EmailAlreadyRegistered, Converter={StaticResource Show}}">
+                    <TextBlock Text="{Binding Message}" Margin="0,10,0,18" Style="{StaticResource BodyText}"
+                               Foreground="{StaticResource WarmAccentBrush}" AutomationProperties.LiveSetting="Assertive" />
+                    <Button Content="Войти" Click="ShowLogin" Style="{StaticResource PrimaryButton}" MinHeight="44" />
+                    <Button Content="Восстановить пароль" Click="ShowReset" Margin="0,10,0,0" />
+                </StackPanel>
+                <StackPanel>
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding EmailAlreadyRegistered}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+                    <StackPanel x:Name="CodeForm" Visibility="Collapsed">
+                        <Label Content="Код из письма" Target="{Binding ElementName=CodeInput}" Style="{StaticResource FieldLabel}" />
+                        <DockPanel>
+                            <Button x:Name="RequestCodeButton" DockPanel.Dock="Right" Content="Получить код" MinWidth="156"
+                                    Click="RequestCode" Margin="10,0,0,0" Style="{StaticResource SecondaryButton}" />
+                            <TextBox x:Name="CodeInput" MaxLength="6" MinHeight="44" TextChanged="FieldChanged" />
+                        </DockPanel>
+                        <TextBlock x:Name="CodeFeedback" Style="{StaticResource AccountNotice}" Text="{Binding Message}" />
+                    </StackPanel>
+                    <StackPanel x:Name="RegistrationName" Visibility="Collapsed">
+                        <Label Content="Ник" Target="{Binding ElementName=NameInput}" Style="{StaticResource FieldLabel}" />
+                        <TextBox x:Name="NameInput" MaxLength="32" MinHeight="44" TextChanged="FieldChanged" />
+                    </StackPanel>
                     <DockPanel>
-                        <Button x:Name="RequestCodeButton" DockPanel.Dock="Right" Content="Получить код" MinWidth="156"
-                                Click="RequestCode" Margin="10,0,0,0" Style="{StaticResource SecondaryButton}" />
-                        <TextBox x:Name="CodeInput" MaxLength="6" MinHeight="44" TextChanged="FieldChanged" />
+                        <TextBlock x:Name="PasswordHint" Text="{x:Static core:AccountPasswordPolicy.Hint}" Style="{StaticResource CaptionText}"
+                                   DockPanel.Dock="Right" Margin="0,10,0,6" VerticalAlignment="Center" />
+                        <Label x:Name="PasswordLabel" Content="Пароль" Target="{Binding ElementName=PasswordInput}" Style="{StaticResource FieldLabel}" />
                     </DockPanel>
-                    <TextBlock x:Name="CodeFeedback" Style="{StaticResource AccountNotice}" Text="{Binding Message}" />
+                    <Grid>
+                        <PasswordBox x:Name="PasswordInput" MaxLength="{x:Static core:AccountPasswordPolicy.MaximumLength}"
+                                     Padding="11,6,49,6" PasswordChanged="FieldChanged"/>
+                        <Button x:Name="RevealPassword" Width="40" Height="38" MinHeight="38" Padding="0" Margin="0,0,4,0"
+                                HorizontalAlignment="Right" Style="{StaticResource GhostButton}" BorderThickness="0"
+                                ui:ButtonFace.Radius="10" AutomationProperties.Name="Удерживайте, чтобы показать пароль">
+                            <Path Style="{StaticResource LineMark}" Data="M1 10Q4.5 3.8 10 3.8Q15.5 3.8 19 10Q15.5 16.2 10 16.2Q4.5 16.2 1 10Z M7.3 10 A2.7 2.7 0 1 0 12.7 10 A2.7 2.7 0 1 0 7.3 10Z"/>
+                        </Button>
+                        <ScrollViewer x:Name="PasswordPreview" Margin="2,2,46,2" Padding="10,0,0,0" Focusable="False"
+                                      Background="{StaticResource FieldBrush}" IsHitTestVisible="False"
+                                      HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                                      IsVisibleChanged="PasswordPreviewChanged">
+                            <ScrollViewer.Style>
+                                <Style TargetType="ScrollViewer">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsPressed, ElementName=RevealPassword}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ScrollViewer.Style>
+                            <TextBlock x:Name="VisiblePassword" FontSize="16" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                        </ScrollViewer>
+                    </Grid>
+                    <TextBlock x:Name="FormFeedback" Style="{StaticResource AccountNotice}" Text="{Binding Message}" />
+                    <Button x:Name="SubmitButton" ui:ButtonFace.Radius="23" Content="Войти" Click="Submit" IsDefault="True" Style="{StaticResource PrimaryButton}"
+                            MinHeight="46" Margin="0,18,0,0" />
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition />
+                            <ColumnDefinition />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="RegistrationLink" ui:ButtonFace.Icon="{StaticResource Mark.Plus}" ui:ButtonFace.Radius="20" Content="Создать аккаунт" Click="ShowRegistration"
+                                Style="{StaticResource SecondaryButton}" Margin="0,0,5,0" />
+                        <Button x:Name="ResetLink" ui:ButtonFace.Radius="20" Content="Забыли пароль?" Click="ShowReset" Grid.Column="1"
+                                Style="{StaticResource SecondaryButton}" Margin="5,0,0,0" />
+                        <Button x:Name="SignInLink" Content="Вернуться ко входу" Click="ShowLogin" Grid.ColumnSpan="2"
+                                Style="{StaticResource SecondaryButton}" Visibility="Collapsed" />
+                    </Grid>
                 </StackPanel>
-                <StackPanel x:Name="RegistrationName" Visibility="Collapsed">
-                    <Label Content="Ник" Target="{Binding ElementName=NameInput}" Style="{StaticResource FieldLabel}" />
-                    <TextBox x:Name="NameInput" MaxLength="32" MinHeight="44" TextChanged="FieldChanged" />
-                </StackPanel>
-                <DockPanel>
-                    <TextBlock x:Name="PasswordHint" Text="12–128 символов" Style="{StaticResource CaptionText}"
-                               DockPanel.Dock="Right" Margin="0,10,0,6" VerticalAlignment="Center" Visibility="Collapsed" />
-                    <Label x:Name="PasswordLabel" Content="Пароль" Target="{Binding ElementName=PasswordInput}" Style="{StaticResource FieldLabel}" />
-                </DockPanel>
-                <PasswordBox x:Name="PasswordInput" MaxLength="128" PasswordChanged="FieldChanged" />
-                <TextBlock x:Name="FormFeedback" Style="{StaticResource AccountNotice}" Text="{Binding Message}" />
-                <Button x:Name="SubmitButton" Content="Войти" Click="Submit" IsDefault="True" Style="{StaticResource PrimaryButton}"
-                        MinHeight="46" Margin="0,18,0,0" />
-                <Grid Margin="0,10,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition />
-                        <ColumnDefinition />
-                    </Grid.ColumnDefinitions>
-                    <Button x:Name="RegistrationLink" Content="Создать аккаунт" Click="ShowRegistration"
-                            Style="{StaticResource SecondaryButton}" Margin="0,0,5,0" />
-                    <Button x:Name="ResetLink" Content="Забыли пароль?" Click="ShowReset" Grid.Column="1"
-                            Style="{StaticResource SecondaryButton}" Margin="5,0,0,0" />
-                    <Button x:Name="SignInLink" Content="Вернуться ко входу" Click="ShowLogin" Grid.ColumnSpan="2"
-                            Style="{StaticResource SecondaryButton}" Visibility="Collapsed" />
-                </Grid>
             </StackPanel>
 
             <StackPanel Visibility="{Binding SignedIn, Converter={StaticResource Show}}">
                 <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="Выйти" Style="{StaticResource SecondaryButton}" Command="{Binding LogOutCommand}" />
-                    <TextBlock Text="Аккаунт" Style="{StaticResource PageTitleText}" AutomationProperties.HeadingLevel="Level1" />
+                    <Button DockPanel.Dock="Right" Content="Выйти" Style="{StaticResource GhostButton}" VerticalAlignment="Center"
+                            ui:ButtonFace.Icon="{StaticResource Mark.Exit}" ui:ButtonFace.Radius="20" Command="{Binding LogOutCommand}"/>
+                    <TextBlock Text="Профиль" Style="{StaticResource PageTitleText}" AutomationProperties.HeadingLevel="Level1" />
                 </DockPanel>
-                <Border BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="0,0,0,1" Margin="0,20,0,20" Padding="0,0,0,18">
-                    <DockPanel>
-                        <Border DockPanel.Dock="Left" Width="80" Height="80" Background="{StaticResource AccentSurfaceBrush}"
-                                CornerRadius="40" Margin="0,0,20,0" VerticalAlignment="Top">
-                            <Grid>
-                                <Grid.Clip><EllipseGeometry Center="40,40" RadiusX="40" RadiusY="40" /></Grid.Clip>
-                                <TextBlock Text="&#xE77B;" FontSize="26">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock" BasedOn="{StaticResource FluentIcon}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Avatar}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                            </Style.Triggers>
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <Image Source="{Binding Avatar}" Stretch="UniformToFill" />
-                            </Grid>
-                        </Border>
-                        <StackPanel>
-                            <TextBlock Text="{Binding Email}" Style="{StaticResource SmallTitleText}" TextWrapping="Wrap" />
-                            <TextBlock Text="Администратор" Foreground="{StaticResource AccentSoftBrush}"
-                                       Visibility="{Binding IsAdministrator, Converter={StaticResource Show}}" />
-                            <Label Content="Ник" Target="{Binding ElementName=NicknameInput}" Style="{StaticResource FieldLabel}" />
-                            <TextBox x:Name="NicknameInput" Text="{Binding Nickname, UpdateSourceTrigger=PropertyChanged}"
-                                     MaxLength="32" HorizontalAlignment="Left" Width="320" />
-                            <WrapPanel Margin="0,12,0,0">
-                                <Button Content="Сохранить" Command="{Binding SaveProfileCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,5" />
-                                <Button Content="Выбрать аватар" Command="{Binding ChooseAvatarCommand}" Margin="0,0,8,5" />
-                                <Button Content="Убрать аватар" Command="{Binding RemoveAvatarCommand}" Margin="0,0,0,5">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Avatar}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                </Button>
-                            </WrapPanel>
-                            <TextBlock Style="{StaticResource AccountNotice}" Text="{Binding Message}" />
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="Обновить" Command="{Binding RefreshCommand}" Style="{StaticResource SecondaryButton}" />
-                    <TextBlock Text="Мои публикации" Style="{StaticResource SectionTitleText}" VerticalAlignment="Center" />
-                </DockPanel>
-                <TextBlock Text="Публикаций пока нет." Margin="0,8,0,0">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding Publications.Count}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-                <ItemsControl ItemsSource="{Binding Publications}" Margin="0,6,0,15">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Padding="0,9" BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="0,0,0,1">
+                <Border Margin="0,18,0,0" CornerRadius="24" BorderThickness="1" BorderBrush="#5E487F"
+                        Background="{StaticResource IdentityWash}">
+                    <Grid>
+                        <Grid.RowDefinitions><RowDefinition Height="158"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <Viewbox Stretch="Fill" IsHitTestVisible="False">
+                            <Canvas Width="980" Height="158">
+                                <Canvas.Clip><RectangleGeometry Rect="0,0,980,158" RadiusX="23" RadiusY="23"/></Canvas.Clip>
+                                <Path Data="M 316,161 C 655,133 661,15 867,-20 L 990,-20 990,160 Z" Fill="{StaticResource Silk}" Opacity=".45"/>
+                                <Path Data="M 447,165 C 724,135 759,-14 1000,20 L 1000,160 447,165 Z" Fill="{StaticResource Silk}" Opacity=".60"/>
+                                <Path Data="M 553,169 C 794,130 834,17 990,34 L 990,180 Z" Fill="#57312568"/>
+                                <Path Data="M 586,172 C 817,123 883,10 996,42" Stroke="#36E5C0FF" StrokeThickness="1.3"/>
+                                <Path Data="M 614,172 C 841,118 906,8 998,57" Stroke="#48F1B5FF" StrokeThickness="1"/>
+                                <Path Data="M 721,169 C 902,80 921,8 992,29 L 992,164 Z" Fill="{StaticResource Silk}" Opacity=".85"/>
+                                <Path Data="M 756,166 Q 914,139 993,18 L 990,168 Z" Fill="#824F289D"/>
+                            </Canvas>
+                        </Viewbox>
+                        <DockPanel Margin="26,0,28,0">
+                            <Button x:Name="Portrait" DockPanel.Dock="Left" Style="{StaticResource PortraitAction}"
+                                    Command="{Binding ChooseAvatarCommand}" AutomationProperties.Name="{Binding PhotoAction}" />
+                            <Button DockPanel.Dock="Right" Content="Изменить профиль" Command="{Binding BeginEditCommand}"
+                                    VerticalAlignment="Center" MinHeight="44" BorderBrush="#BCB297F2" Background="#E82D204A"
+                                    ui:ButtonFace.Icon="{StaticResource Mark.Edit}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SoftAction}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <StackPanel Margin="22,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding DisplayName}" FontSize="27" FontWeight="ExtraBold" TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding DisplayName}" Foreground="White" />
+                                <TextBlock Text="{Binding Email}" FontSize="15" Margin="0,2,0,0" Foreground="#E3D8F7"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Email}"/>
+                                <TextBlock Text="Администратор" FontSize="13" FontWeight="Bold" Margin="0,7,0,0" Foreground="#ECB0FF"
+                                           Visibility="{Binding IsAdministrator, Converter={StaticResource Show}}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <Border Grid.Row="1" Visibility="{Binding IsEditing, Converter={StaticResource Show}}"
+                                Padding="26,19,26,22" CornerRadius="0,0,23,23" Background="#221C37">
+                            <StackPanel>
                                 <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="Редактировать" Style="{StaticResource SecondaryButton}"
-                                            Command="{Binding DataContext.EditPublicationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            CommandParameter="{Binding}" Visibility="{Binding CanEdit, Converter={StaticResource Show}}" Margin="9,0,0,0" />
+                                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="18,0,0,0" VerticalAlignment="Bottom">
+                                        <Button Content="{Binding PhotoAction}" Command="{Binding ChooseAvatarCommand}"
+                                                Style="{StaticResource SoftAction}" ui:ButtonFace.Icon="{StaticResource Mark.Gallery}" MinHeight="42"/>
+                                        <Button Content="Убрать фото" Command="{Binding RemoveAvatarCommand}" Margin="9,0,0,0" MinHeight="42">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                                    <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Avatar}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </StackPanel>
                                     <StackPanel>
-                                        <TextBlock Text="{Binding Title}" Style="{StaticResource SmallTitleText}" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding State}" Style="{StaticResource CaptionText}" TextWrapping="Wrap" />
+                                        <Label Content="Никнейм" Target="{Binding ElementName=NicknameInput}" Padding="0,0,0,7" Style="{StaticResource FieldLabel}"/>
+                                        <TextBox x:Name="NicknameInput" Text="{Binding Nickname, UpdateSourceTrigger=PropertyChanged}" MaxLength="32"
+                                                 MinHeight="42" IsReadOnly="{Binding Busy}" KeyDown="ProfileKeyDown" />
                                     </StackPanel>
                                 </DockPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <StackPanel Margin="0,9,0,0" Visibility="{Binding IsAdministrator, Converter={StaticResource Show}}">
-                    <TextBlock Text="Заявки на публикацию" Style="{StaticResource SectionTitleText}" Margin="0,0,0,8" />
-                    <ComboBox ItemsSource="{Binding Queue}" SelectedItem="{Binding SelectedReview}" Width="380"
-                              AutomationProperties.Name="Заявка на модерацию" HorizontalAlignment="Left" Margin="0,0,0,12">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                        <ComboBox.Style>
-                            <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Queue.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </ComboBox.Style>
-                    </ComboBox>
-                    <TextBlock Text="Очередь пуста.">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+                                    <Button Content="Отмена" Command="{Binding CancelEditCommand}" Style="{StaticResource GhostButton}" MinWidth="100"/>
+                                    <Button Content="Сохранить" Command="{Binding SaveProfileCommand}" Style="{StaticResource PrimaryButton}"
+                                            Margin="10,0,0,0" ui:ButtonFace.Icon="{StaticResource Mark.Check}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
+                <TextBlock Style="{StaticResource AccountNotice}" Text="{Binding Message}" />
+                <DockPanel Margin="0,19,0,8">
+                    <Button DockPanel.Dock="Right" Command="{Binding RefreshCommand}" AutomationProperties.Name="Обновить публикации"
+                            Style="{StaticResource RoundAction}" ui:ButtonFace.Icon="{StaticResource Mark.Refresh}" Margin="9,0,0,0"/>
+                    <Button DockPanel.Dock="Right" Command="{Binding DataContext.Catalog.CreateSolutionCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                            Content="Создать решение" Style="{StaticResource CreateAction}"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Мои публикации" FontSize="19" FontWeight="Bold" VerticalAlignment="Center"/>
+                        <Border Style="{StaticResource TabCount}"><TextBlock Text="{Binding Publications.Count}" TextAlignment="Center"/></Border>
+                    </StackPanel>
+                </DockPanel>
+                <StackPanel>
+                    <TextBlock Text="Публикаций пока нет" Margin="0,25,0,0" HorizontalAlignment="Center">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
-                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Setter Property="Visibility" Value="Collapsed"/>
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Queue.Count}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding Publications.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding Busy}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <StackPanel>
-                        <StackPanel.Style>
-                            <Style TargetType="StackPanel">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding SelectedReview}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </StackPanel.Style>
-                        <ContentControl Content="{Binding SelectedReview.Profile}" ContentTemplate="{StaticResource ProfileIntro}"
-                                        HorizontalContentAlignment="Stretch" Focusable="False" />
-                        <ContentControl Content="{Binding SelectedReview.Profile}" ContentTemplate="{StaticResource ProfileDetails}" Focusable="False" />
-                        <Label Content="Причина отклонения (по желанию)" Target="{Binding ElementName=ReasonInput}" Style="{StaticResource FieldLabel}" />
-                        <TextBox x:Name="ReasonInput" Text="{Binding RejectionReason, UpdateSourceTrigger=PropertyChanged}" MaxLength="500" />
-                        <WrapPanel Margin="0,12,0,0">
-                            <Button Content="Опубликовать" Command="{Binding ApproveCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,7,0" />
-                            <Button Content="Отклонить" Command="{Binding RejectCommand}" Style="{StaticResource DangerButton}" />
-                        </WrapPanel>
-                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding Publications}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Padding="2,14" BorderBrush="#36334E" BorderThickness="0,0,0,1">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="Изменить" Style="{StaticResource GhostButton}" VerticalAlignment="Center"
+                                                ui:ButtonFace.Icon="{StaticResource Mark.Edit}" ui:ButtonFace.Radius="20"
+                                                Command="{Binding DataContext.EditPublicationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}" Visibility="{Binding CanEdit, Converter={StaticResource Show}}" Margin="15,0,0,0" />
+                                        <Grid Width="102" Height="56" Margin="0,0,16,0">
+                                            <Grid.Clip><RectangleGeometry Rect="0,0,102,56" RadiusX="12" RadiusY="12"/></Grid.Clip>
+                                            <Border Background="{StaticResource PlumFill}">
+                                                <Path Style="{StaticResource LineMark}" Data="{StaticResource Mark.Grid}" Stroke="{StaticResource AccentSoftBrush}"/>
+                                            </Border>
+                                            <Border RenderOptions.BitmapScalingMode="HighQuality">
+                                                <Border.Background><ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill"/></Border.Background>
+                                            </Border>
+                                        </Grid>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="17" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}"/>
+                                            <DockPanel Margin="0,4,0,0">
+                                                <TextBlock Text="{Binding Category}" Margin="0,0,12,0" Style="{StaticResource CaptionText}"/>
+                                                <TextBlock Text="{Binding State}" TextWrapping="Wrap">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+                                                            <Setter Property="Foreground" Value="{StaticResource AccentSoftBrush}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Publication.Status}" Value="approved"><Setter Property="Foreground" Value="{StaticResource SuccessBrush}"/></DataTrigger>
+                                                                <DataTrigger Binding="{Binding Publication.Status}" Value="rejected"><Setter Property="Foreground" Value="{StaticResource ErrorBrush}"/></DataTrigger>
+                                                                <DataTrigger Binding="{Binding Publication.Status}" Value="removed"><Setter Property="Foreground" Value="{StaticResource SubtleBrush}"/></DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
             </StackPanel>
         </Grid>

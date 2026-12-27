@@ -12,6 +12,13 @@ internal sealed record ProfileRow(SolutionProfile Profile, bool IsInstalled, boo
         Source = new Uri("/Zapretiks.App;component/Resources/CatalogMarks.xaml", UriKind.Relative)
     });
 
+    public static bool SameEdition(SolutionProfile a, SolutionProfile b) =>
+        a.Version == b.Version && a.Description == b.Description && a.Name == b.Name && a.Category == b.Category &&
+        a.CompatibilityNotes == b.CompatibilityNotes && a.CoverImage == b.CoverImage &&
+        a.IncludeDomains.SequenceEqual(b.IncludeDomains) && a.ExcludeDomains.SequenceEqual(b.ExcludeDomains) &&
+        a.IncludeNetworks.SequenceEqual(b.IncludeNetworks) && a.ExcludeNetworks.SequenceEqual(b.ExcludeNetworks) &&
+        a.CompatibleStrategies.SequenceEqual(b.CompatibleStrategies);
+
     public string Id => Profile.Id;
     public bool SharesLocalId { get; init; }
     public string Title => Profile.Name;
@@ -21,16 +28,22 @@ internal sealed record ProfileRow(SolutionProfile Profile, bool IsInstalled, boo
     public bool IsProjectAuthor => Publication?.IsProjectAuthor == true;
     public DateTimeOffset PublicationDate => Publication?.PublishedAt ?? new DateTimeOffset(Profile.UpdatedAt.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
     public string PublicationDateLabel => PublicationDate.ToLocalTime().ToString("d MMMM yyyy");
-    public bool HasRating => Publication?.Rating is not null;
-    public string RatingLabel => Publication?.Rating is { } average ? $"{average:0.0} ({Publication.RatingCount})" : "Без оценок";
+    public DateTimeOffset CreationDate => Publication?.CreatedAt ?? PublicationDate;
+    public string CreatedLabel => CreationDate.ToLocalTime().ToString("d MMMM yyyy");
+    public bool WasUpdated => PublicationDate > CreationDate;
+    public string CardDate => (WasUpdated ? "Обновлено " : "") + PublicationDateLabel;
+    public int DomainCount => Profile.IncludeDomains.Length + Profile.ExcludeDomains.Length;
+    public int NetworkCount => Profile.IncludeNetworks.Length + Profile.ExcludeNetworks.Length;
+    public bool HasDomains => !IsDemo && DomainCount > 0;
+    public bool HasNetworks => !IsDemo && NetworkCount > 0;
     public string Version => Profile.Version;
     public string CategoryLabel => Profile.Category == ProfileCategory.Games ? "Игры" : "Сервисы";
     public string SourceLabel => Profile.Source;
     public bool IsDemo => Profile.IsDemo;
     public bool IsReference => IsDemo && Profile.ReportUrl is not null;
     public bool IsCommunityPublication => Profile.Source == CommunityPublication.Source;
-    public string CatalogCaption => IsProjectAuthor ? $"{CategoryLabel} · От автора" : IsReference ? "Обсуждение" : IsDemo ? $"{CategoryLabel} · Демо"
-        : IsCommunityPublication ? $"{CategoryLabel} · Сообщество" : CategoryLabel;
+    public string OriginLabel => IsProjectAuthor ? "От автора" : IsReference ? "Обсуждение" : IsDemo ? "Демо"
+        : IsCommunityPublication ? "Сообщество" : "";
     public string ReferenceDateLabel => Profile.UpdatedAt.ToString("d MMMM yyyy");
     public string ReferenceNote => Profile.CompatibilityNotes;
     public string CoverMark => ReferenceMark ?? string.Concat(Title.Split(' ', StringSplitOptions.RemoveEmptyEntries)

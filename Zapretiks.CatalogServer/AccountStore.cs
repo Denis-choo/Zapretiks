@@ -20,7 +20,7 @@ internal sealed class AccountStore
 {
     private const int AccountLimit = 2000;
     private const int AvatarLimit = 96 * 1024;
-    private static readonly TimeSpan SessionDuration = TimeSpan.FromDays(7);
+    private static readonly TimeSpan SessionDuration = TimeSpan.FromDays(180);
     private readonly object gate = new();
     private readonly string path;
     private readonly PasswordHasher<StoredAccount> hasher = new(Options.Create(new PasswordHasherOptions { IterationCount = 210_000 }));
@@ -62,8 +62,15 @@ internal sealed class AccountStore
     {
         if (!CommunityPublication.IsValidKey(token)) return null;
         lock (gate)
-            return sessions.TryGetValue(DigestToken(token!), out var ticket) && ticket.Expires > DateTimeOffset.UtcNow
-                ? accounts.FirstOrDefault(candidate => candidate.Id == ticket.AccountId) : null;
+        {
+            var key = DigestToken(token!);
+            var now = DateTimeOffset.UtcNow;
+            if (!sessions.TryGetValue(key, out var ticket) || ticket.Expires <= now) return null;
+            var account = accounts.FirstOrDefault(candidate => candidate.Id == ticket.AccountId);
+            if (account is not null && ticket.Expires < now + SessionDuration - TimeSpan.FromDays(1))
+                sessions[key] = ticket with { Expires = now + SessionDuration };
+            return account;
+        }
     }
 
     public void Logout(string? token)
@@ -75,7 +82,7 @@ internal sealed class AccountStore
     public CatalogLogin? Login(AccountCredentials credentials)
     {
         var email = NormalizeEmail(credentials.Email);
-        if (credentials.Password is not { Length: > 0 and <= 128 }) return null;
+        ValidatePassword(credentials.Password);
         StoredAccount? account;
         lock (gate) account = accounts.FirstOrDefault(candidate => candidate.Email == email);
         var candidate = account ?? dummyAccount;
@@ -93,6 +100,9 @@ internal sealed class AccountStore
         var email = NormalizeEmail(input);
         lock (gate)
         {
+            var registered = accounts.Any(account => account.Email == email);
+            if (!reset && registered) throw new EmailAlreadyRegisteredException();
+
             var now = DateTimeOffset.UtcNow;
             foreach (var key in challenges.Where(item => item.Value.Expires <= now).Select(item => item.Key).ToArray())
                 challenges.Remove(key);
@@ -100,8 +110,8 @@ internal sealed class AccountStore
                 throw new CodeCooldownException((int)Math.Ceiling((prior.SentAt.AddMinutes(1) - now).TotalSeconds));
             if (prior is null && challenges.Count >= AccountLimit)
                 throw new InvalidDataException("Слишком много запросов. Попробуйте позже.");
-            // Only the mailbox owner sees which form to use. A guidance email never grants a usable code.
-            var matches = reset == accounts.Any(account => account.Email == email);
+            // A reset for an unknown address must never create a usable code.
+            var matches = !reset || registered;
             var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6", CultureInfo.InvariantCulture);
             challenges[(email, reset)] = new(CodeDigest(email, reset, code), now, now.AddMinutes(10), matches ? 5 : 0);
             return new(email, code, matches);
@@ -123,9 +133,9 @@ internal sealed class AccountStore
         ValidatePassword(request.Password);
         lock (gate)
         {
-            VerifyCode(email, false, request.Code);
             if (accounts.Any(candidate => candidate.Email == email))
-                throw new InvalidDataException("Для этого адреса уже есть аккаунт. Войдите или восстановите пароль.");
+                throw new EmailAlreadyRegisteredException();
+            VerifyCode(email, false, request.Code);
             var account = NewAccount(email, nickname, request.Password);
             CheckAvailable(account);
             Save([.. accounts, account]);
@@ -234,8 +244,8 @@ internal sealed class AccountStore
 
     private static void ValidatePassword(string? password)
     {
-        if (password is not { Length: >= 12 and <= 128 })
-            throw new InvalidDataException("Введите пароль длиной от 12 до 128 символов.");
+        if (!AccountPasswordPolicy.Accepts(password))
+            throw new InvalidDataException(AccountPasswordPolicy.Error);
     }
 
     private void Replace(int index, StoredAccount updated)

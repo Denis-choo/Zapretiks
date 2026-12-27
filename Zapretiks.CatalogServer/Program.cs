@@ -21,7 +21,7 @@ var useAccounts = !string.IsNullOrWhiteSpace(accountConfig["AdminEmail"]);
 var keys = useAccounts ? null : new CatalogKeys(config);
 var directory = Path.GetFullPath(config["DataDirectory"] ?? Path.Combine(
     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Zapretiks", "CatalogServer"));
-using var store = new CatalogStore(directory);
+using var store = new CatalogStore(directory, config.GetValue<bool>("ReviewKeySubmissions"));
 var accounts = useAccounts ? new AccountStore(directory, accountConfig) : null;
 builder.Services.AddRateLimiter(AccountEndpoints.ConfigureLimits);
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
@@ -69,8 +69,12 @@ privateApi.MapPost("/submissions", async (HttpRequest request, CancellationToken
     {
         var solution = await JsonSerializer.DeserializeAsync<SolutionProfile>(request.Body, CatalogStore.Json, cancellationToken);
         if (solution is null) return Error(400, "В заявке отсутствует решение.");
-        var (receipt, created) = store.Submit(solution, author, account?.Id, account is not null && accounts!.IsAdmin(account));
+        var (receipt, created) = store.Submit(solution, author, account?.Id);
         return Results.Json(receipt, CatalogStore.Json, statusCode: created ? 201 : 200);
+    }
+    catch (PublicationLimitException)
+    {
+        return Error(429, "Слишком много публикаций. Повторите через минуту.");
     }
     catch (JsonException)
     {

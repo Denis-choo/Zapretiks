@@ -1,8 +1,10 @@
 using System.Net.Mail;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Zapretiks.App.ViewModels;
+using Zapretiks.Core;
 
 namespace Zapretiks.App.Views;
 
@@ -22,6 +24,40 @@ public partial class AccountView : UserControl
         countdown.Tick += (_, _) => UpdateCountdown();
         Unloaded += (_, _) => countdown.Stop();
         Loaded += (_, _) => UpdateCountdown();
+        NicknameInput.IsVisibleChanged += (_, e) =>
+        {
+            if (e.NewValue is true && IsLoaded)
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (!NicknameInput.IsVisible) return;
+                    NicknameInput.Focus();
+                    NicknameInput.SelectAll();
+                }, DispatcherPriority.Input);
+        };
+    }
+
+    private void PasswordPreviewChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true && RevealPassword.IsPressed)
+        {
+            VisiblePassword.Text = PasswordInput.Password;
+            PasswordPreview.ScrollToRightEnd();
+        }
+        else VisiblePassword.Text = string.Empty;
+    }
+
+    private void ProfileKeyDown(object sender, KeyEventArgs e)
+    {
+        if (DataContext is not AccountViewModel { IsEditing: true } profile) return;
+        var command = e.Key switch
+        {
+            Key.Enter => profile.SaveProfileCommand,
+            Key.Escape => profile.CancelEditCommand,
+            _ => null
+        };
+        if (command is null) return;
+        e.Handled = true;
+        if (command.CanExecute(null)) command.Execute(null);
     }
 
     private void ShowLogin(object sender, RoutedEventArgs e) => ChangeForm(Form.Login);
@@ -48,13 +84,14 @@ public partial class AccountView : UserControl
         PasswordInput.Clear();
         CodeInput.Clear();
         RegistrationName.Visibility = form == Form.Registration ? Visibility.Visible : Visibility.Collapsed;
-        PasswordHint.Visibility = CodeForm.Visibility = signingIn ? Visibility.Collapsed : Visibility.Visible;
+        CodeForm.Visibility = signingIn ? Visibility.Collapsed : Visibility.Visible;
         RegistrationLink.Visibility = ResetLink.Visibility = signingIn ? Visibility.Visible : Visibility.Collapsed;
         SignInLink.Visibility = signingIn ? Visibility.Collapsed : Visibility.Visible;
         if (DataContext is AccountViewModel { SignedIn: false } account) account.ClearMessage();
         SetFeedbackTarget(false);
         UpdateCountdown();
-        EmailInput.Focus();
+        if (signingIn && EmailInput.Text.Trim().Length > 0) PasswordInput.Focus();
+        else EmailInput.Focus();
     }
 
     private void FieldChanged(object sender, RoutedEventArgs e)
@@ -113,7 +150,10 @@ public partial class AccountView : UserControl
             CodeInput.Focus();
         }
         UpdateCountdown();
-        CodeFeedback.BringIntoView();
+        if (account.EmailAlreadyRegistered)
+            ExistingAccount.BringIntoView();
+        else
+            CodeFeedback.BringIntoView();
     }
 
     private async void Submit(object sender, RoutedEventArgs e)
@@ -135,9 +175,9 @@ public partial class AccountView : UserControl
             return;
         }
         var password = PasswordInput.Password;
-        if (password.Length < (current == Form.Login ? 1 : 12))
+        if (!AccountPasswordPolicy.Accepts(password))
         {
-            account.ShowError(current == Form.Login ? "Введите пароль." : "В пароле должно быть не меньше 12 символов.");
+            account.ShowError(password.Length == 0 ? "Введите пароль." : AccountPasswordPolicy.Error);
             PasswordInput.Focus();
             return;
         }
@@ -157,7 +197,10 @@ public partial class AccountView : UserControl
                 PasswordInput.Focus();
                 PasswordInput.SelectAll();
             }
-            FormFeedback.BringIntoView();
+            if (account.EmailAlreadyRegistered)
+                ExistingAccount.BringIntoView();
+            else
+                FormFeedback.BringIntoView();
             return;
         }
         ChangeForm(Form.Login);

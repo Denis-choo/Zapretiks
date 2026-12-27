@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="Zapretiks.Login/Zapretiks.Login.csproj" />
   <Project Path="Zapretiks.App/Zapretiks.App.csproj" />
   <Project Path="Zapretiks.CatalogServer/Zapretiks.CatalogServer.csproj" />
   <Project Path="Zapretiks.Core/Zapretiks.Core.csproj" />

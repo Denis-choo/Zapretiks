@@ -14,6 +14,7 @@ public sealed class FlowsealRuntimeController : IZapretRuntimeController
     private readonly CancellationTokenSource lifetime = new();
     private readonly object sync = new();
     private WindowsStrategyJob? job;
+    internal Func<string, string, WindowsStrategyJob> LaunchJob { get; init; } = WindowsStrategyJob.Launch;
     private ManagedZapretRun? managed;
 
     public FlowsealRuntimeController() : this(new FlowsealRuntimeInspector(), true, @"Local\Zapretiks.Flowseal.Control") { }
@@ -146,7 +147,7 @@ public sealed class FlowsealRuntimeController : IZapretRuntimeController
             throw new InvalidOperationException(conflict);
         if (!File.Exists(Path.Combine(installation.Directory, strategy)))
             throw new InvalidOperationException("Файл выбранной стратегии исчез из папки сборки.");
-        WindowsStrategyJob? candidate = WindowsStrategyJob.Launch(installation.Directory, strategy);
+        WindowsStrategyJob? candidate = LaunchJob(installation.Directory, strategy);
         try
         {
             var expected = Path.Combine(installation.Directory, "bin", installation.EngineFileName);

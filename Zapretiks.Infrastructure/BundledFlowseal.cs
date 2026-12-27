@@ -21,6 +21,20 @@ public sealed class BundledFlowseal(string dataDirectory, FlowsealInspector insp
         return await inspector.InspectAsync(InstallDirectory, cancellationToken).ConfigureAwait(false);
     }
 
+    public static bool IsStockStrategy(string directory, string file)
+    {
+        if (!ProfileValidation.IsStrategyFileName(file)) return false;
+        using var source = typeof(BundledFlowseal).Assembly.GetManifestResourceStream("Zapretiks.Flowseal." + Version + ".zip");
+        if (source is null) return false;
+        using var archive = new ZipArchive(source);
+        var entry = archive.Entries.FirstOrDefault(e =>
+            string.Equals(e.FullName, ArchiveRoot + "/" + file, StringComparison.OrdinalIgnoreCase));
+        if (entry is null) return false;
+        using var embedded = entry.Open();
+        var local = ListTransaction.Read(Path.Combine(directory, file), 256 * 1024);
+        return local is not null && SHA256.HashData(local).AsSpan().SequenceEqual(SHA256.HashData(embedded));
+    }
+
     private void Unpack(CancellationToken cancellationToken)
     {
         using var source = typeof(BundledFlowseal).Assembly.GetManifestResourceStream("Zapretiks.Flowseal." + Version + ".zip")

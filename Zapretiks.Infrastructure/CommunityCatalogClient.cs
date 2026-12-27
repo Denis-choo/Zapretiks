@@ -20,6 +20,7 @@ public sealed partial class CommunityCatalogClient : ICommunityCatalog
     }
 
     public bool CanSubmit => CurrentToken is not null;
+    public bool CanPublishDirectly => CanSubmit;
     private string? CurrentToken => login?.Token ?? authorToken;
 
     public static bool IsSupportedEndpoint(Uri? uri) => uri is { IsAbsoluteUri: true }
@@ -32,7 +33,12 @@ public sealed partial class CommunityCatalogClient : ICommunityCatalog
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "api/solutions");
         var solutions = await ReadResponseAsync<SolutionProfile[]>(request, MaxCatalogBytes, cancellationToken).ConfigureAwait(false);
-        if (solutions.Length > 256)
+        return ValidatePublications(solutions);
+    }
+
+    private static SolutionProfile[] ValidatePublications(SolutionProfile[] solutions)
+    {
+        if (solutions is null || solutions.Length > 256)
             throw new InvalidDataException("Сервер вернул слишком много решений.");
 
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -106,15 +112,22 @@ public sealed partial class CommunityCatalogClient : ICommunityCatalog
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
             .ConfigureAwait(false);
-        if (request.Headers.Authorization is not null &&
+        if (request.Headers.Authorization is { } auth &&
             response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-            throw new UnauthorizedAccessException("Доступ к публикациям истёк. Войдите в аккаунт снова.");
+        {
+            if (response.StatusCode == HttpStatusCode.Unauthorized && UsesTatNet)
+                ForgetLogin(auth.Parameter, expired: true);
+            throw new UnauthorizedAccessException(response.StatusCode == HttpStatusCode.Forbidden
+                ? "Нет прав на это действие." : "Доступ к публикациям истёк. Войдите в аккаунт снова.");
+        }
         if (request.Method == HttpMethod.Post && !response.IsSuccessStatusCode)
         {
             switch (response.StatusCode)
             {
                 case HttpStatusCode.BadRequest:
                     throw new InvalidDataException("Сервер отклонил содержимое решения. Проверьте поля и адреса.");
+                case HttpStatusCode.TooManyRequests:
+                    throw new InvalidOperationException("Слишком много публикаций. Повторите через минуту.");
                 case HttpStatusCode.RequestEntityTooLarge:
                     throw new InvalidDataException("Решение слишком большое для отправки. Сократите списки или уменьшите обложку.");
                 case HttpStatusCode.Conflict:

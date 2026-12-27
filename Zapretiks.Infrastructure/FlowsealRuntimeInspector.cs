@@ -185,6 +185,18 @@ internal sealed partial class WindowsRuntimeProcessSource : IRuntimeProcessSourc
             : new(path, ProcessId: processId, CreationTime: creationTime);
     }
 
+    internal static SafeProcessHandle OpenVerifiedProcess(int id, string expected)
+    {
+        var handle = OpenProcess(QueryLimited, false, id);
+        if (!handle.IsInvalid && StringComparer.OrdinalIgnoreCase.Equals(ReadImagePath(handle), expected))
+            return handle;
+        handle.Dispose();
+        throw new IOException("Путь фонового компонента не совпадает с зарегистрированным.");
+    }
+
+    internal static bool IsAlive(SafeProcessHandle handle) =>
+        GetExitCodeProcess(handle, out var exitCode) && exitCode == 259; // STILL_ACTIVE
+
     private static string? ReadImagePath(SafeProcessHandle handle)
     {
         var path = new StringBuilder(32768);

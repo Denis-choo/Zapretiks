@@ -62,8 +62,11 @@ public sealed class FlowsealConfigurationEditor(string dataDirectory) : IConfigu
             files[name] = ListTransaction.Read(transaction.ListPath(name));
         }
         var (state, journal) = transaction.Load();
-        var canUndo = ListTransaction.CanRestore(state, journal, files);
-        var undoStamp = canUndo ? UndoStamp(installation, state!, journal!, files) : null;
+        var undoFiles = new Dictionary<string, byte[]?>(files);
+        if (journal?.Files.Any(file => file.Name == FlowsealFilters.Backup) == true)
+            undoFiles[FlowsealFilters.Backup] = ListTransaction.Read(transaction.ListPath(FlowsealFilters.Backup));
+        var canUndo = ListTransaction.CanRestore(state, journal, undoFiles);
+        var undoStamp = canUndo ? UndoStamp(installation, state!, journal!, undoFiles) : null;
         var warnings = new List<string>();
         if (ListTransaction.Interrupted(state))
         {
@@ -108,7 +111,8 @@ public sealed class FlowsealConfigurationEditor(string dataDirectory) : IConfigu
             StrategyHash = ListTransaction.Hash(strategy), Files = files.Select(f => ListTransaction.Hash(f.Value)),
             UpstreamLists = upstreamFiles.Select(file => ListTransaction.Hash(file.Value)),
             Details = details, Journal = journal?.Id });
-        return new(new(details, warnings) { CanApply = edits.Count > 0 && strategy is not null, CanUndo = canUndo,
+        return new(new(details, warnings) { BlockedSolutions = plan.BlockedSolutions, CoveredCount = plan.CoveredCount,
+            CanApply = edits.Count > 0 && strategy is not null, CanUndo = canUndo,
             Revision = revision, UndoRevision = undoStamp }, edits.ToArray());
     }
 

@@ -1,5 +1,6 @@
 <UserControl x:Class="Zapretiks.App.Views.ProfileEditorView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:ui="clr-namespace:Zapretiks.App"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              IsVisibleChanged="OnEditorVisibilityChanged">
     <UserControl.InputBindings>
@@ -7,225 +8,203 @@
         <KeyBinding Key="Escape" Command="{Binding CancelEditorCommand}" />
     </UserControl.InputBindings>
     <UserControl.Resources>
-        <Style x:Key="EditorLabel" TargetType="Label">
-            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-            <Setter Property="FontSize" Value="15" />
-            <Setter Property="FontWeight" Value="ExtraBold" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="0,0,0,6" />
+        <BooleanToVisibilityConverter x:Key="Show" />
+        <Style x:Key="FieldTitle" TargetType="Label">
+            <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="Padding" Value="0,0,0,5" />
+            <Setter Property="Margin" Value="0,12,0,0" />
         </Style>
-        <Style x:Key="EditorField" TargetType="StackPanel">
-            <Setter Property="Margin" Value="0,0,0,17" />
-        </Style>
-        <Style x:Key="EditorListInput" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
+        <Style x:Key="Compact" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+            <Setter Property="MinHeight" Value="32" />
             <Setter Property="FontSize" Value="13" />
-            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="Padding" Value="11,4" />
+        </Style>
+        <Style x:Key="Notice" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,7,0,0" />
+            <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+            <Setter Property="AutomationProperties.LiveSetting" Value="Polite" />
+            <Style.Triggers>
+                <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Multiline" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="AcceptsReturn" Value="True" />
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
             <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
             <Setter Property="VerticalContentAlignment" Value="Top" />
-            <Setter Property="MinHeight" Value="86" />
-            <Setter Property="MaxHeight" Value="146" />
-            <Setter Property="MaxLength" Value="131072" />
+            <Setter Property="Padding" Value="12,9" />
+            <Setter Property="MinHeight" Value="74" />
+            <Setter Property="MaxHeight" Value="150" />
         </Style>
-        <Style x:Key="EditorExpander" TargetType="Expander">
-            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Style TargetType="TabItem">
+            <Setter Property="Foreground" Value="{StaticResource SubtleBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="Expander">
-                        <StackPanel>
-                            <ToggleButton x:Name="ExpandButton"
-                                          IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
-                                          HorizontalContentAlignment="Stretch" Cursor="Hand"
-                                          Foreground="{DynamicResource TextBrush}">
-                                <ToggleButton.Template>
-                                    <ControlTemplate TargetType="ToggleButton">
-                                        <Border x:Name="HeaderSurface" Padding="0,10" Background="Transparent"
-                                                BorderBrush="Transparent" BorderThickness="1" CornerRadius="6">
-                                            <DockPanel LastChildFill="True">
-                                                <TextBlock x:Name="Arrow" DockPanel.Dock="Left" Style="{DynamicResource FluentIcon}"
-                                                           Text="{DynamicResource Glyph.Chevron}" FontSize="12" Margin="0,0,8,0"
-                                                           RenderTransformOrigin="0.5,0.5" />
-                                                <ContentPresenter Content="{Binding Header, RelativeSource={RelativeSource AncestorType=Expander}}"
-                                                                  TextElement.Foreground="{TemplateBinding Foreground}" />
-                                            </DockPanel>
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsChecked" Value="True">
-                                                <Setter TargetName="Arrow" Property="RenderTransform">
-                                                    <Setter.Value><RotateTransform Angle="90" /></Setter.Value>
-                                                </Setter>
-                                            </Trigger>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="HeaderSurface" Property="Background" Value="{DynamicResource HoverBrush}" />
-                                            </Trigger>
-                                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                                <Setter TargetName="HeaderSurface" Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </ToggleButton.Template>
-                            </ToggleButton>
-                            <ContentPresenter x:Name="ExpandedContent" Visibility="Collapsed" Margin="0,10,0,0" />
-                        </StackPanel>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="Line" BorderThickness="0,0,0,2" Background="Transparent" Margin="0,0,22,0" Padding="2,8,2,11">
+                            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" />
+                        </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsExpanded" Value="True">
-                                <Setter TargetName="ExpandedContent" Property="Visibility" Value="Visible" />
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource AccentSoftBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Line" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-    </UserControl.Resources>
-    <Grid Margin="30,28,28,22" MaxWidth="600" HorizontalAlignment="Stretch">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-        <StackPanel Margin="0,0,0,18">
-            <TextBlock Text="{Binding Editor.Title}" Style="{DynamicResource PageTitleText}" TextWrapping="Wrap"
-                       AutomationProperties.HeadingLevel="Level2" />
-            <Border Background="{DynamicResource ErrorSurfaceBrush}" BorderBrush="{DynamicResource ErrorBrush}" BorderThickness="2,0,0,0" Padding="12,10" Margin="0,12,0,0">
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding EditorError}" Value="{x:Null}">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding EditorError}" Value="">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <TextBlock Text="{Binding EditorError}" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
-                           FontSize="14" AutomationProperties.LiveSetting="Assertive" />
-            </Border>
-        </StackPanel>
-        <ScrollViewer x:Name="EditorScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
-            <StackPanel Margin="0,0,9,0" IsEnabled="{Binding IsEditorEnabled}">
-                <StackPanel Style="{StaticResource EditorField}">
-                    <Label Content="{DynamicResource Library.EditorName}" Target="{Binding ElementName=NameField}" Style="{StaticResource EditorLabel}" />
-                    <TextBox x:Name="NameField" Text="{Binding Editor.Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
-                             FontSize="16" FontWeight="Bold" AutomationProperties.Name="{DynamicResource Library.EditorName}" />
-                </StackPanel>
-                <StackPanel Style="{StaticResource EditorField}">
-                    <Label Content="{DynamicResource Library.EditorDomains}" Target="{Binding ElementName=DomainsField}" Style="{StaticResource EditorLabel}" />
-                    <TextBox x:Name="DomainsField" Text="{Binding Editor.IncludeDomainsText, UpdateSourceTrigger=PropertyChanged}"
-                             Style="{StaticResource EditorListInput}" AutomationProperties.Name="{DynamicResource Library.EditorDomains}" />
-                    <TextBlock Text="{DynamicResource Library.EditorListHint}" Style="{DynamicResource BodyText}" TextWrapping="Wrap" Margin="0,8,0,0" />
-                </StackPanel>
-                <StackPanel Style="{StaticResource EditorField}">
-                    <Label Content="{DynamicResource Library.EditorDescription}" Target="{Binding ElementName=DescriptionField}" Style="{StaticResource EditorLabel}" />
-                    <TextBox x:Name="DescriptionField" Text="{Binding Editor.Description, UpdateSourceTrigger=PropertyChanged}"
-                             AcceptsReturn="True" Height="78" MaxLength="2000" TextWrapping="Wrap" VerticalContentAlignment="Top"
-                             VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{DynamicResource Library.EditorDescription}" />
-                </StackPanel>
-                <StackPanel Style="{StaticResource EditorField}">
-                    <Label Content="Обложка (необязательно)" Target="{Binding ElementName=ChooseCoverButton}" Style="{StaticResource EditorLabel}" />
-                    <TextBlock Text="PNG или JPEG"
-                               Style="{DynamicResource CaptionText}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                    <Image Source="{Binding Editor.Cover}" Height="76" MaxWidth="180" Stretch="Uniform"
-                           HorizontalAlignment="Left" Margin="0,0,0,10" AutomationProperties.Name="Предпросмотр обложки">
-                        <Image.Style>
-                            <Style TargetType="Image">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Editor.Cover}" Value="{x:Null}">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Image.Style>
-                    </Image>
-                    <WrapPanel>
-                        <Button x:Name="ChooseCoverButton" Content="{Binding Editor.ChooseCoverLabel}" Command="{Binding Editor.ChooseCoverCommand}"
-                                Style="{DynamicResource SecondaryButton}" Margin="0,0,6,5" />
-                        <Button Content="Убрать обложку" Command="{Binding Editor.RemoveCoverCommand}" Margin="0,0,0,5">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Editor.HasCover}" Value="False">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-                    </WrapPanel>
-                    <TextBlock Text="{Binding Editor.CoverError}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
-                                <Setter Property="Margin" Value="0,4,0,0" />
-                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Editor.CoverError}" Value="{x:Null}">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                </StackPanel>
-                <Expander Header="{DynamicResource Library.EditorAdvanced}" Style="{StaticResource EditorExpander}" IsExpanded="False" Margin="0,0,0,16">
-                    <StackPanel>
-                        <StackPanel Style="{StaticResource EditorField}">
-                            <Label Content="{DynamicResource Library.EditorCategory}" Target="{Binding ElementName=CategoryField}" Style="{StaticResource EditorLabel}" />
-                            <ComboBox x:Name="CategoryField" ItemsSource="{Binding Editor.Categories}"
-                                      SelectedItem="{Binding Editor.CategoryLabel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                      AutomationProperties.Name="{DynamicResource Library.EditorCategory}" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource EditorField}">
-                            <Label Content="{DynamicResource Library.EditorExcludedDomains}" Target="{Binding ElementName=ExcludedDomainsField}" Style="{StaticResource EditorLabel}" />
-                            <TextBox x:Name="ExcludedDomainsField" Text="{Binding Editor.ExcludeDomainsText, UpdateSourceTrigger=PropertyChanged}"
-                                     Style="{StaticResource EditorListInput}" AutomationProperties.Name="{DynamicResource Library.EditorExcludedDomains}" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource EditorField}">
-                            <Label Content="{DynamicResource Library.EditorNetworks}" Target="{Binding ElementName=NetworksField}" Style="{StaticResource EditorLabel}" />
-                            <TextBox x:Name="NetworksField" Text="{Binding Editor.IncludeNetworksText, UpdateSourceTrigger=PropertyChanged}"
-                                     Style="{StaticResource EditorListInput}" AutomationProperties.Name="{DynamicResource Library.EditorNetworks}" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource EditorField}">
-                            <Label Content="{DynamicResource Library.EditorExcludedNetworks}" Target="{Binding ElementName=ExcludedNetworksField}" Style="{StaticResource EditorLabel}" />
-                            <TextBox x:Name="ExcludedNetworksField" Text="{Binding Editor.ExcludeNetworksText, UpdateSourceTrigger=PropertyChanged}"
-                                     Style="{StaticResource EditorListInput}" AutomationProperties.Name="{DynamicResource Library.EditorExcludedNetworks}" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource EditorField}">
-                            <Label Content="{DynamicResource Library.EditorStrategies}" Target="{Binding ElementName=StrategiesField}" Style="{StaticResource EditorLabel}" />
-                            <TextBox x:Name="StrategiesField" Text="{Binding Editor.CompatibleStrategiesText, UpdateSourceTrigger=PropertyChanged}"
-                                     Style="{StaticResource EditorListInput}" AutomationProperties.Name="{DynamicResource Library.EditorStrategies}" />
-                            <TextBlock Text="{DynamicResource Library.EditorStrategiesHint}" Style="{DynamicResource CaptionText}"
-                                       TextWrapping="Wrap" Margin="0,6,0,0" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource EditorField}">
-                            <Label Content="{DynamicResource Library.EditorCompatibility}" Target="{Binding ElementName=CompatibilityField}" Style="{StaticResource EditorLabel}" />
-                            <TextBox x:Name="CompatibilityField" Text="{Binding Editor.CompatibilityNotes, UpdateSourceTrigger=PropertyChanged}"
-                                     AcceptsReturn="True" Height="78" MaxLength="1500" TextWrapping="Wrap" VerticalContentAlignment="Top"
-                                     VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{DynamicResource Library.EditorCompatibility}" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource EditorField}">
-                            <Label Content="{DynamicResource Library.EditorAuthor}" Target="{Binding ElementName=AuthorField}" Style="{StaticResource EditorLabel}" />
-                            <TextBox x:Name="AuthorField" Text="{Binding Editor.Author, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
-                                     AutomationProperties.Name="{DynamicResource Library.EditorAuthor}" />
-                        </StackPanel>
-                        <StackPanel Style="{StaticResource EditorField}">
-                            <Label Content="{DynamicResource Library.EditorVersion}" Target="{Binding ElementName=VersionField}" Style="{StaticResource EditorLabel}" />
-                            <TextBox x:Name="VersionField" Text="{Binding Editor.Version, UpdateSourceTrigger=PropertyChanged}" MaxLength="40"
-                                     AutomationProperties.Name="{DynamicResource Library.EditorVersion}" />
-                        </StackPanel>
+        <DataTemplate x:Key="ListPane">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Style="{StaticResource Compact}" Content="Из файла" Command="{Binding ImportCommand}" />
+                        <Button Style="{StaticResource Compact}" Content="Упорядочить" Command="{Binding CleanCommand}"
+                                ToolTip="Извлечь домены из ссылок, убрать повторы и привести подсети к единой записи" Margin="7,0,0,0" />
                     </StackPanel>
-                </Expander>
-            </StackPanel>
-        </ScrollViewer>
-        <Border Grid.Row="2" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="0,1,0,0" Padding="0,15,0,0" Margin="0,13,0,0">
-            <DockPanel LastChildFill="False">
-                <Button Content="{DynamicResource Library.EditorCancel}" Command="{Binding CancelEditorCommand}"
-                        Style="{DynamicResource SecondaryButton}" MinWidth="80" DockPanel.Dock="Left" />
-                <Button Command="{Binding SaveEditorCommand}" MinWidth="112" DockPanel.Dock="Right">
+                    <Label Content="{Binding Title}" Style="{StaticResource FieldTitle}" FontSize="16" Margin="0" Padding="0"
+                           Target="{Binding ElementName=Input}" VerticalAlignment="Center" />
+                </DockPanel>
+                <StackPanel DockPanel.Dock="Bottom">
+                    <TextBlock Style="{StaticResource Notice}" Text="{Binding Error}" />
+                    <TextBlock Text="{Binding Summary}" Style="{StaticResource CaptionText}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                </StackPanel>
+                <TextBox x:Name="Input" Style="{StaticResource Multiline}" MinHeight="106" MaxHeight="300" FontSize="15" MaxLength="131072"
+                         Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding Importing}"
+                         AutomationProperties.Name="{Binding Title}" />
+            </DockPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid Margin="30,18,26,18" MaxWidth="1150">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <TextBlock Style="{StaticResource PageTitleText}" FontSize="29" Text="{Binding Editor.Title}" Margin="0,0,0,10"
+                   AutomationProperties.HeadingLevel="Level2" />
+        <Grid Grid.Row="1" DataContext="{Binding Editor}" IsEnabled="{Binding DataContext.IsEditorEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="0.83*" MaxWidth="430"/><ColumnDefinition Width="1.17*"/></Grid.ColumnDefinitions>
+            <ScrollViewer x:Name="EditorScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <DockPanel Margin="0,0,15,6">
+                    <StackPanel DockPanel.Dock="Top">
+                        <Border Height="115" CornerRadius="15" Background="{StaticResource SurfaceRaisedBrush}">
+                            <Grid>
+                                <Border CornerRadius="15" RenderOptions.BitmapScalingMode="HighQuality">
+                                    <Border.Background>
+                                        <ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill" />
+                                    </Border.Background>
+                                </Border>
+                                <Border CornerRadius="15">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#04130D26" Offset="0.08"/>
+                                            <GradientStop Color="#F217182B" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <TextBlock Text="{Binding CardTitle}" Style="{StaticResource SectionTitleText}" TextTrimming="CharacterEllipsis"
+                                           Margin="16,0,14,11" VerticalAlignment="Bottom"/>
+                            </Grid>
+                        </Border>
+                        <WrapPanel Margin="0,9,0,0">
+                            <Button Style="{StaticResource Compact}" ui:ButtonFace.Radius="20" Content="{Binding ChooseCoverLabel}" ui:ButtonFace.Icon="{StaticResource Mark.Gallery}" Command="{Binding ChooseCoverCommand}" />
+                            <Button Style="{StaticResource Compact}" Content="Убрать" Margin="8,0,0,0" Command="{Binding RemoveCoverCommand}"
+                                    Visibility="{Binding HasCover, Converter={StaticResource Show}}" />
+                        </WrapPanel>
+                        <TextBlock Style="{StaticResource Notice}" Text="{Binding CoverError}" />
+                        <Label Content="Название" Style="{StaticResource FieldTitle}" Target="{Binding ElementName=NameField}" />
+                        <TextBox x:Name="NameField" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="100" FontSize="16" FontWeight="Bold"/>
+                        <Label Content="Категория" Style="{StaticResource FieldTitle}" Target="{Binding ElementName=CategoryField}" />
+                        <ComboBox x:Name="CategoryField" ItemsSource="{Binding Categories}" SelectedItem="{Binding CategoryLabel, Mode=TwoWay}" />
+                        <Label Content="Описание" Style="{StaticResource FieldTitle}" Target="{Binding ElementName=DescriptionField}"/>
+                    </StackPanel>
+                    <TextBox x:Name="DescriptionField" Style="{StaticResource Multiline}" MaxHeight="320" Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}" MaxLength="2000" />
+                </DockPanel>
+            </ScrollViewer>
+            <Border Grid.Column="1" BorderThickness="1,0,0,0" BorderBrush="{StaticResource SubtleBorderBrush}" Margin="9,0,0,0" Padding="24,0,0,0">
+                <TabControl x:Name="Sections" SelectionChanged="OnSectionChanged">
+                    <TabControl.Template>
+                        <ControlTemplate TargetType="TabControl">
+                            <DockPanel>
+                                <Border DockPanel.Dock="Top" BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="0,0,0,1">
+                                    <WrapPanel IsItemsHost="True" />
+                                </Border>
+                                <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" Margin="0,15,12,6" />
+                                </ScrollViewer>
+                            </DockPanel>
+                        </ControlTemplate>
+                    </TabControl.Template>
+                    <TabItem Header="Адреса">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition />
+                                <RowDefinition />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Домены, ссылки, IP или подсети. По одному в строке или через запятую."
+                                       Style="{StaticResource BodyText}" FontSize="14" Margin="0,0,0,16" />
+                            <ContentControl Grid.Row="1" Content="{Binding Include}" ContentTemplate="{StaticResource ListPane}" Focusable="False"
+                                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Margin="0,0,0,10" />
+                            <ContentControl Grid.Row="2" Content="{Binding Exclude}" ContentTemplate="{StaticResource ListPane}" Focusable="False"
+                                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Margin="0,10,0,0" />
+                            <TextBlock Grid.Row="3" Style="{StaticResource Notice}" Text="{Binding Conflict}" Foreground="{StaticResource WarningBrush}"/>
+                        </Grid>
+                    </TabItem>
+                    <TabItem Header="Условия">
+                        <StackPanel>
+                            <TextBlock Text="Рекомендации для установки" Style="{StaticResource SmallTitleText}" />
+                            <TextBox Style="{StaticResource Multiline}" Text="{Binding CompatibilityNotes, UpdateSourceTrigger=PropertyChanged}"
+                                     MaxLength="1500" Margin="0,7,0,0" AutomationProperties.Name="Рекомендации для установки" />
+                            <Button Content="Вставить мои фильтры" Command="{Binding UseFiltersCommand}" ToolTip="{Binding SuggestedFilters}"
+                                    HorizontalAlignment="Left" Margin="0,8,0,0" Style="{StaticResource Compact}" />
+                            <TextBlock Text="Совместимые стратегии" Style="{StaticResource SmallTitleText}" Margin="0,19,0,0" />
+                            <TextBlock Text="{Binding StrategySummary}" Style="{StaticResource CaptionText}" Margin="0,3,0,9" />
+                            <WrapPanel>
+                                <Button Content="Только текущая" Command="{Binding UseStrategyCommand}" Style="{StaticResource Compact}" Margin="0,0,8,8" />
+                                <Button Content="Любая" Command="{Binding ClearStrategiesCommand}" Style="{StaticResource Compact}" Margin="0,0,0,8" />
+                            </WrapPanel>
+                            <ItemsControl ItemsSource="{Binding Strategies}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}" Content="{Binding Name}" Margin="0,5" Cursor="Hand" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Label Content="Имена файлов, по одному в строке" Target="{Binding ElementName=StrategiesField}" Style="{StaticResource FieldTitle}" />
+                            <TextBox x:Name="StrategiesField" Style="{StaticResource Multiline}" MaxLength="4096" Text="{Binding CompatibleStrategiesText, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                    </TabItem>
+                    <TabItem Header="Состав">
+                        <StackPanel>
+                            <TextBlock Text="Адреса этого решения" Style="{StaticResource SmallTitleText}" />
+                            <TextBox Style="{StaticResource Multiline}" MinHeight="166" MaxHeight="250" FontFamily="Cascadia Mono, Consolas"
+                                     IsReadOnly="True" Text="{Binding Contents, Mode=OneWay}" AutomationProperties.Name="Адреса по файлам" Margin="0,8,0,0" />
+                            <TextBlock Style="{StaticResource Notice}" Text="{Binding Conflict}" Foreground="{StaticResource WarningBrush}" />
+                            <Button Content="{Binding CheckLabel}" Command="{Binding CheckCommand}" Style="{StaticResource SecondaryButton}"
+                                    Margin="0,16,0,0" HorizontalAlignment="Left" />
+                            <TextBlock Text="Сравнение с выбранными решениями и текущей стратегией без записи в файлы."
+                                       Style="{StaticResource CaptionText}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                            <TextBlock Style="{StaticResource Notice}" Text="{Binding Report}" FontSize="14"
+                                       Foreground="{StaticResource TextBrush}" Margin="0,12,0,0" />
+                        </StackPanel>
+                    </TabItem>
+                </TabControl>
+            </Border>
+        </Grid>
+        <Border Grid.Row="2" BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,12,0,0">
+            <DockPanel>
+                <Button Command="{Binding SaveEditorCommand}" DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
                             <Setter Property="Content" Value="{DynamicResource Library.EditorSave}" />
@@ -237,6 +216,9 @@
                         </Style>
                     </Button.Style>
                 </Button>
+                <Button DockPanel.Dock="Right" Content="{DynamicResource Library.EditorCancel}" Command="{Binding CancelEditorCommand}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding EditorError}" Style="{StaticResource Notice}" FontSize="14"
+                           VerticalAlignment="Center" Margin="0,0,12,0" />
             </DockPanel>
         </Border>
     </Grid>

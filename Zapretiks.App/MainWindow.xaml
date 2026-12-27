@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:vm="clr-namespace:Zapretiks.App.ViewModels"
+        xmlns:ui="clr-namespace:Zapretiks.App"
         xmlns:views="clr-namespace:Zapretiks.App.Views"
         Title="Zapretiks" Width="1140" Height="760" MinWidth="850" MinHeight="470"
         WindowStartupLocation="CenterScreen" ResizeMode="CanResize"
@@ -23,41 +24,74 @@
             <DataTemplate DataType="{x:Type vm:AccountViewModel}"><views:AccountView /></DataTemplate>
             <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><views:SettingsView /></DataTemplate>
 
+            <LinearGradientBrush x:Key="TabGlow" StartPoint="0,0" EndPoint=".85,1">
+                <GradientStop Color="#FF4BE1" Offset="0"/>
+                <GradientStop Color="#F02BD8" Offset=".55"/>
+                <GradientStop Color="#D728EB" Offset="1"/>
+            </LinearGradientBrush>
+            <Style x:Key="TabHint" TargetType="ToolTip" BasedOn="{StaticResource {x:Type ToolTip}}">
+                <Setter Property="FontSize" Value="14"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToolTip">
+                            <Grid Height="52" Background="Transparent">
+                                <Grid Margin="6,8,9,8">
+                                    <Grid.Effect>
+                                        <DropShadowEffect BlurRadius="12" ShadowDepth="2" Color="#090522" Opacity=".48"/>
+                                    </Grid.Effect>
+                                    <Border Margin="6,0,0,0" CornerRadius="13" BorderBrush="#7963A7" BorderThickness="1" Padding="14,0">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,.6">
+                                                <GradientStop Color="#413065" Offset="0"/>
+                                                <GradientStop Color="#2F254E" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                        <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="#FFF9FF"/>
+                                    </Border>
+                                    <Path HorizontalAlignment="Left" VerticalAlignment="Center"
+                                          Data="M7 0L1 5Q-1 7 1 9L7 14" Stroke="#7963A7" Fill="#413065"/>
+                                </Grid>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
             <Style x:Key="NavigationTab" TargetType="Button" BasedOn="{StaticResource IconButton}">
                 <Setter Property="Command" Value="{Binding NavigateCommand}" />
                 <Setter Property="Width" Value="46" />
-                <Setter Property="Height" Value="46" />
+                <Setter Property="Height" Value="52" />
                 <Setter Property="FontSize" Value="20" />
-                <Setter Property="Foreground" Value="{StaticResource SubtleBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
                 <Setter Property="HorizontalAlignment" Value="Center" />
                 <Setter Property="FocusVisualStyle" Value="{StaticResource ButtonKeyboardFocus}" />
-                <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
+                <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip.Content, RelativeSource={RelativeSource Self}}" />
                 <Setter Property="ToolTipService.Placement" Value="Right" />
-                <Setter Property="ToolTipService.HorizontalOffset" Value="7" />
-                <Setter Property="ToolTipService.InitialShowDelay" Value="300" />
+                <Setter Property="ToolTipService.HorizontalOffset" Value="1" />
+                <Setter Property="ToolTipService.InitialShowDelay" Value="200" />
                 <Setter Property="ToolTipService.ShowsToolTipOnKeyboardFocus" Value="True" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
                             <Grid Background="Transparent">
-                                <Border x:Name="TabIndicator" CornerRadius="16" Background="Transparent" />
-                                <TextBlock x:Name="NavGlyph" Text="{TemplateBinding Content}"
+                                <Border x:Name="Hover" CornerRadius="23" Opacity="0" Background="{StaticResource HoverBrush}" />
+                                <TextBlock x:Name="NavGlyph" Text="{TemplateBinding Content}" RenderTransformOrigin=".5,.5"
                                            Foreground="{TemplateBinding Foreground}" FontFamily="{TemplateBinding FontFamily}"
                                            FontSize="{TemplateBinding FontSize}" HorizontalAlignment="Center"
                                            VerticalAlignment="Center" />
-
                             </Grid>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="TabIndicator" Property="Background" Value="{StaticResource HoverBrush}" />
+                                    <Setter TargetName="Hover" Property="ui:Motion.Fade" Value=".76" />
+                                    <Setter TargetName="NavGlyph" Property="ui:Motion.Scale" Value="1.08" />
                                     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                                 </Trigger>
                                 <Trigger Property="AutomationProperties.ItemStatus" Value="Выбран">
-                                    <Setter TargetName="TabIndicator" Property="Background" Value="{StaticResource ActiveTabBrush}" />
-                                    <Setter Property="Foreground" Value="#FFFFFF" />
+                                    <Setter TargetName="Hover" Property="Visibility" Value="Collapsed" />
+                                    <Setter Property="Foreground" Value="White" />
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="NavGlyph" Property="Opacity" Value="0.75" />
+                                    <Setter TargetName="NavGlyph" Property="ui:Motion.Scale" Value=".94" />
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter TargetName="NavGlyph" Property="Opacity" Value="0.5" />
@@ -94,24 +128,24 @@
         </ResourceDictionary>
     </Window.Resources>
 
-    <Grid Background="{StaticResource CanvasBrush}">
+    <Grid x:Name="Viewport" Background="{StaticResource CanvasBrush}" SizeChanged="OnViewportChanged">
         <Grid.RowDefinitions>
             <RowDefinition Height="42" />
             <RowDefinition />
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="78" />
+            <ColumnDefinition Width="Auto" />
             <ColumnDefinition />
         </Grid.ColumnDefinitions>
 
-        <Border Grid.ColumnSpan="2" Background="{StaticResource SidebarBrush}"
-                BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="0,0,0,1">
+        <views:AmbientLight Grid.Column="1" Grid.RowSpan="2" />
+        <Border Grid.ColumnSpan="2" Background="Transparent">
             <Grid>
-                <StackPanel Orientation="Horizontal" Margin="26,0,0,0" VerticalAlignment="Center">
-                    <Image Source="{StaticResource ZapretiksMark}" Width="26" Height="26" Margin="0,0,14,0"
+                <StackPanel Orientation="Horizontal" Margin="30,0,0,0" VerticalAlignment="Center">
+                    <Image Source="{StaticResource ZapretiksMark}" Width="24" Height="24" Margin="0,0,13,0"
                            IsHitTestVisible="False" />
                     <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" Foreground="{StaticResource TextBrush}"
-                               VerticalAlignment="Center" FontSize="16" FontWeight="Bold" />
+                               VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="MinimizeWindow"
@@ -133,16 +167,21 @@
                         </Button.Style>
                     </Button>
                     <Button Style="{StaticResource CaptionButton}" Tag="Close" Content="&#xE8BB;" Click="CloseWindow"
-                            AutomationProperties.Name="{DynamicResource Shell.Close}" ToolTip="{DynamicResource Shell.Close}" />
+                            AutomationProperties.Name="{Binding Startup.CloseAction}" ToolTip="{Binding Startup.CloseAction}" />
                 </StackPanel>
             </Grid>
         </Border>
 
-        <Border x:Name="NavigationBar" Grid.Row="1" Background="{StaticResource SidebarBrush}"
-                BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="0,0,1,0">
+        <Border x:Name="NavigationBar" Grid.Row="1" Width="84" Background="{StaticResource SidebarBrush}"
+                LayoutTransform="{Binding WorkspaceScale, RelativeSource={RelativeSource AncestorType=Window}}"
+                BorderBrush="#1AC1C5FF" BorderThickness="0,0,1,0">
             <Border.Style>
                 <Style TargetType="Border">
                     <Style.Triggers>
+                        <DataTrigger Binding="{Binding Catalog.IsDetailOpen}" Value="True">
+                            <Setter Property="IsHitTestVisible" Value="False" />
+                            <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
+                        </DataTrigger>
                         <DataTrigger Binding="{Binding IsOnboarding}" Value="True">
                             <Setter Property="IsEnabled" Value="False" />
                         </DataTrigger>
@@ -151,14 +190,21 @@
             </Border.Style>
             <Grid x:Name="NavigationPanel" Margin="0,22" KeyboardNavigation.DirectionalNavigation="Cycle">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="60" />
-                    <RowDefinition Height="60" />
-                    <RowDefinition Height="60" />
+                    <RowDefinition Height="64" />
+                    <RowDefinition Height="64" />
+                    <RowDefinition Height="64" />
                     <RowDefinition />
-                    <RowDefinition Height="57" />
-                    <RowDefinition Height="57" />
+                    <RowDefinition Height="62" />
+                    <RowDefinition Height="62" />
                 </Grid.RowDefinitions>
-                <Button Content="{StaticResource Glyph.Home}" CommandParameter="Home" ToolTip="{DynamicResource Shell.Home}">
+                <ui:NavigationDrop x:Name="TabIndicator" Grid.RowSpan="6" VerticalAlignment="Top"
+                                   Fill="{StaticResource TabGlow}" Width="54" Height="96" IsHitTestVisible="False">
+                    <ui:NavigationDrop.Effect>
+                        <DropShadowEffect Color="#F42CE1" BlurRadius="24" ShadowDepth="0" Opacity=".39"/>
+                    </ui:NavigationDrop.Effect>
+                </ui:NavigationDrop>
+                <Button Content="{StaticResource Glyph.Home}" CommandParameter="Home">
+                    <Button.ToolTip><ToolTip Style="{StaticResource TabHint}" Content="{DynamicResource Shell.Home}"/></Button.ToolTip>
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource NavigationTab}">
                             <Style.Triggers>
@@ -169,8 +215,8 @@
                         </Style>
                     </Button.Style>
                 </Button>
-                <Button Grid.Row="1" Content="{StaticResource Glyph.Catalog}" CommandParameter="Catalog"
-                        ToolTip="{DynamicResource Shell.Catalog}">
+                <Button Grid.Row="1" Content="{StaticResource Glyph.Catalog}" CommandParameter="Catalog">
+                    <Button.ToolTip><ToolTip Style="{StaticResource TabHint}" Content="{DynamicResource Shell.Catalog}"/></Button.ToolTip>
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource NavigationTab}">
                             <Style.Triggers>
@@ -181,8 +227,8 @@
                         </Style>
                     </Button.Style>
                 </Button>
-                <Button Grid.Row="2" Content="{StaticResource Glyph.Library}" CommandParameter="Library"
-                        ToolTip="{DynamicResource Shell.Library}">
+                <Button Grid.Row="2" Content="{StaticResource Glyph.Library}" CommandParameter="Library">
+                    <Button.ToolTip><ToolTip Style="{StaticResource TabHint}" Content="{DynamicResource Shell.Library}"/></Button.ToolTip>
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource NavigationTab}">
                             <Style.Triggers>
@@ -193,7 +239,8 @@
                         </Style>
                     </Button.Style>
                 </Button>
-                <Button Grid.Row="4" Content="&#xE77B;" CommandParameter="Account" ToolTip="Аккаунт">
+                <Button Grid.Row="4" Content="&#xE77B;" CommandParameter="Account">
+                    <Button.ToolTip><ToolTip Style="{StaticResource TabHint}" Content="Аккаунт"/></Button.ToolTip>
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource NavigationTab}">
                             <Style.Triggers>
@@ -204,8 +251,8 @@
                         </Style>
                     </Button.Style>
                 </Button>
-                <Button Grid.Row="5" Content="{StaticResource Glyph.Settings}" CommandParameter="Settings"
-                        ToolTip="{DynamicResource Shell.Settings}">
+                <Button Grid.Row="5" Content="{StaticResource Glyph.Settings}" CommandParameter="Settings">
+                    <Button.ToolTip><ToolTip Style="{StaticResource TabHint}" Content="{DynamicResource Shell.Settings}"/></Button.ToolTip>
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource NavigationTab}">
                             <Style.Triggers>
@@ -219,7 +266,8 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="1" Grid.Column="1" ClipToBounds="True" Background="{StaticResource CanvasBrush}">
+        <Grid Grid.Row="1" Grid.Column="1" ClipToBounds="True" Background="Transparent"
+              LayoutTransform="{Binding WorkspaceScale, RelativeSource={RelativeSource AncestorType=Window}}">
             <Grid.Style>
                 <Style TargetType="Grid">
                     <Style.Triggers>
@@ -233,6 +281,10 @@
             <ContentControl x:Name="AlternatePageHost" Style="{StaticResource WorkspacePresenter}" Visibility="Collapsed" />
         </Grid>
 
+        <views:SolutionDetailsView Grid.RowSpan="2" Grid.ColumnSpan="2" Panel.ZIndex="3"
+                                   DataContext="{Binding Catalog}" Visibility="Collapsed"
+                                   ui:Motion.Reveal="{Binding IsDetailOpen}" />
+
         <Grid x:Name="OnboardingOverlay" Grid.Row="1" Grid.ColumnSpan="2" Panel.ZIndex="4"
               Visibility="{Binding IsOnboarding, Converter={StaticResource BooleanVisibility}}"
               IsVisibleChanged="FocusOnboarding" Background="#A8000000"
@@ -241,6 +293,7 @@
                 <KeyBinding Key="Escape" Command="{Binding SkipOnboardingCommand}" />
             </Grid.InputBindings>
             <Border Width="450" MaxWidth="510" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    LayoutTransform="{Binding WorkspaceScale, RelativeSource={RelativeSource AncestorType=Window}}"
                     CornerRadius="12" Background="{StaticResource SurfaceBrush}"
                     BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
                 <StackPanel>
@@ -257,18 +310,12 @@
         </Grid>
 
         <Border Grid.Row="1" Grid.Column="1" Panel.ZIndex="5" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                MaxWidth="470" Margin="18" Background="{StaticResource SurfaceRaisedBrush}"
-                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="9">
-            <Border.Style>
-                <Style TargetType="Border">
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding Notice}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                        <DataTrigger Binding="{Binding Notice}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Border.Style>
+                MaxWidth="470" Margin="22" Background="{StaticResource SurfaceRaisedBrush}"
+                LayoutTransform="{Binding WorkspaceScale, RelativeSource={RelativeSource AncestorType=Window}}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="16"
+                Visibility="Collapsed" ui:Motion.Reveal="{Binding IsNoticeVisible}" ui:Motion.SlideIn="{Binding IsNoticeVisible}">
             <DockPanel>
-                <Border DockPanel.Dock="Left" Width="3">
+                <Border DockPanel.Dock="Left" Width="7" Height="7" CornerRadius="4" Margin="15,0,0,0">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="Background" Value="{StaticResource AccentBrush}" />
@@ -281,11 +328,13 @@
                     </Border.Style>
                 </Border>
                 <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8BB;"
-                        Width="30" Height="30" Margin="2,4,4,4" Command="{Binding DismissNoticeCommand}"
-                        AutomationProperties.Name="{DynamicResource Shell.Dismiss}" ToolTip="{DynamicResource Shell.Dismiss}" />
+                        Width="30" Height="30" Margin="2,5,5,5" Command="{Binding DismissNoticeCommand}"
+                        AutomationProperties.Name="{DynamicResource Shell.Dismiss}" />
                 <TextBlock Text="{Binding Notice}" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap"
                            VerticalAlignment="Center" Margin="11,8" AutomationProperties.LiveSetting="Polite" />
             </DockPanel>
         </Border>
+        <Border x:Name="DialogShade" Grid.RowSpan="2" Grid.ColumnSpan="2" Panel.ZIndex="100"
+                Background="{StaticResource DialogShadeBrush}" Visibility="Collapsed" Opacity="0" />
     </Grid>
 </Window>

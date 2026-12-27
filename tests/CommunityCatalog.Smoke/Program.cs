@@ -34,6 +34,11 @@ internal static partial class Program
             var temp = Directory.CreateTempSubdirectory("zapretiks-catalog-");
             try
             {
+                await CheckStartupAsync(Path.Combine(temp.FullName, "background"));
+                CheckCommentThreads();
+                CheckResponsiveCards();
+                await CheckSolutionEditorAsync(temp.FullName);
+                await CheckPublicCatalogAsync(serverDll, temp.FullName);
                 await RunAsync(serverDll, temp.FullName);
                 await CheckAccountsAsync(serverDll, Path.Combine(temp.FullName, "accounts"));
                 await CheckRuntimeAccessAsync(Path.Combine(temp.FullName, "runtime-access"));
@@ -50,9 +55,33 @@ internal static partial class Program
         return exit;
     }
 
+    private static async Task CheckPublicCatalogAsync(string serverDll, string temp)
+    {
+        using var server = new TestServer(serverDll, Path.Combine(temp, "direct"));
+        await server.StartAsync();
+        using var writerHttp = Http(server.Address);
+        using var readerHttp = Http(server.Address);
+        var author = new CommunityCatalogClient(writerHttp, server.AuthorKey);
+        var reader = new CommunityCatalogClient(readerHttp);
+        var draft = new SolutionProfile
+        {
+            Id = "demo-direct", Name = "Публикация", Description = "Тестовый пример", Author = "Автор",
+            Version = "1.0", Source = "Тест", Category = ProfileCategory.Games,
+            UpdatedAt = new(2026, 12, 1), IncludeDomains = ["fixture.example.test"]
+        };
+        Check(await author.SubmitAsync(draft) == SubmissionStatus.Approved, "Заявка на тестовом сервере попала в очередь.");
+        var first = (await reader.LoadPublishedAsync()).Single();
+        Check(await author.SubmitAsync(draft with { Version = "1.1" }) == SubmissionStatus.Approved &&
+            (await reader.LoadPublishedAsync()).Single() is { Version: "1.1" } updated && updated.Id == first.Id,
+            "Обновление не видно читателю.");
+        Console.WriteLine("PASS Демонстрационный сервер публикует решения и обновления без очереди.");
+    }
+
     private static async Task RunAsync(string serverDll, string temp)
     {
-        using var server = new TestServer(serverDll, Path.Combine(temp, "server"));
+        // Exercise compatibility with servers opting into review of legacy import keys.
+        using var server = new TestServer(serverDll, Path.Combine(temp, "server"),
+            new Dictionary<string, string> { ["Catalog__ReviewKeySubmissions"] = "true" });
         await server.StartAsync();
         using var authorHttp = Http(server.Address);
         using var readerHttp = Http(server.Address);
@@ -82,14 +111,20 @@ internal static partial class Program
         Execute(author.CreateCommand);
         var editor = author.Editor!;
         editor.Name = "Соединение с тестовым сервером";
-        editor.Author = "Локальная подпись";
         editor.IncludeDomainsText = Address;
         Execute(author.SaveEditorCommand);
         await Until(() => author.SelectedItem is not null && author.IsBrowsing, "сохранение черновика");
         var draft = author.SelectedItem!.Profile;
+        Check(draft.Author == "Пользователь" && draft.Version == "1.0.0", "Служебные поля нового решения не заполнены.");
+        var imported = draft with { Author = "Автор импорта", Version = "2.5.0" };
+        var edited = new ProfileEditorViewModel(imported).Validate();
+        Check(edited.Author == imported.Author && edited.Version == imported.Version,
+            "При сохранении пропали служебные поля файла.");
         await Until(() => author.SubmitCommand.CanExecute(null), "начальная проверка статуса");
+        Check(author.SubmitLabel == "Опубликовать", "Неверная подпись публикации.");
         Execute(author.SubmitCommand);
-        await Until(() => !string.IsNullOrEmpty(author.SubmissionMessage) && author.SubmitCommand.CanExecute(null), "отправка из библиотеки");
+        await Until(() => !string.IsNullOrEmpty(author.SubmissionMessage) && author.RefreshSubmissionsCommand.CanExecute(null), "отправка из библиотеки");
+        Check(author.ShowRefreshStatus && !author.SubmitCommand.CanExecute(null), "Сразу после отправки не нужна повторная заявка.");
         var message = author.SubmissionMessage!;
         Check(message.Contains("на проверку", StringComparison.OrdinalIgnoreCase) &&
             author.LatestSubmissionStatus == SubmissionStatus.Pending, message);
@@ -107,7 +142,7 @@ internal static partial class Program
         rejected.EnsureSuccessStatusCode();
         Execute(author.RefreshSubmissionsCommand);
         await Until(() => author.LatestSubmissionStatus == SubmissionStatus.Rejected, "обновление статуса заявки");
-        Check(author.RejectionReason == feedback, "Автор должен видеть пояснение в своей библиотеке.");
+        Check(author.SubmissionMessage is null && author.RejectionReason == feedback, "Автор должен видеть пояснение в своей библиотеке.");
         Check(await authorApi.SubmitAsync(draft) == SubmissionStatus.Rejected, "Отклонённый повтор должен сохранить результат проверки.");
         Check((await readerApi.LoadPublishedAsync()).Count == 0, "Отклонённое решение попало в каталог.");
         Console.WriteLine("PASS Автор увидел статус и пояснение модератора. Заявка осталась закрытой для читателя.");
@@ -116,6 +151,8 @@ internal static partial class Program
         author.Editor!.Description = "Проверка игрового адреса на тестовой сборке.";
         Execute(author.SaveEditorCommand);
         await Until(() => author.IsBrowsing, "сохранение исправлений");
+        Check(author.SubmitCommand.CanExecute(null) && author.SubmitLabel == "Отправить повторно",
+            "После исправления отклонённого решения нужна повторная отправка.");
         const string cover = TinyPng;
         var revision = author.SelectedItem!.Profile with { CoverImage = cover };
         Check(await authorApi.SubmitAsync(revision) == SubmissionStatus.Pending, "Исправленная версия должна вернуться на проверку.");
@@ -154,7 +191,7 @@ internal static partial class Program
         await Until(() => reader.UndoCommand.CanExecute(null), "применение решения к встроенной сборке");
         Check((await File.ReadAllLinesAsync(hostsFile)).Contains(Address), "Адрес не появился в списках встроенной сборки.");
         Execute(reader.UndoCommand);
-        await Until(() => reader.PreviewPlan is { CanApply: true, CanUndo: false }, "откат изменений");
+        await Until(() => reader.PreviewPlan is { CanApply: false, CanUndo: false } && reader.CalculationProfileCount == 0, "откат выбора и записей");
         Check(!File.Exists(hostsFile), "Откат должен восстановить исходное отсутствие файла.");
         Execute(reader.ClosePreviewCommand);
         Check(!reader.ShowPreview && reader.SelectedItem?.Id == card.Id, "Возврат из проверки потерял выбранную карточку.");
@@ -176,6 +213,29 @@ internal static partial class Program
         Check(updatedCard.Profile.Version == update.Version && updatedCard.Profile.IncludeDomains.SequenceEqual(update.IncludeDomains)
             && (await readerStore.LoadAsync()).Profiles.Single().Profile.IncludeDomains.SequenceEqual([Address]),
             "Одобренное обновление должно изменить ту же карточку и сохранить локальный выбор читателя.");
+        reader.SelectedItem = reader.Items.Single();
+        Check(reader.PublicationLink == "Посмотреть обновление", "Библиотека не показала изменение опубликованной версии.");
+        Execute(reader.OpenCatalogCommand, reader.SelectedItem);
+        Check(readerShell.CurrentPage == catalog && catalog.IsDetailOpen && catalog.SelectedItem?.Id == updatedCard.Id,
+            "Переход из библиотеки открыл другую карточку.");
+        Check(!readerShell.TryNavigateAdjacent(1) && readerShell.CurrentPage == catalog, "Колесо сменило раздел под карточкой.");
+        await Until(() => catalog.ApplySolutionCommand.CanExecute(null), "план обновления в каталоге");
+        Execute(catalog.ApplySolutionCommand);
+        await Until(() => catalog.ShowRestore && catalog.RestoreSolutionCommand.CanExecute(null), "установка из каталога");
+        var installed = (await readerStore.LoadAsync()).Profiles.Single();
+        Check(installed.IsEnabled && installed.Profile.Version == update.Version &&
+            (await File.ReadAllLinesAsync(hostsFile)).Contains("next.example.test"), "Обновление не применило новую редакцию.");
+        Check(reader.PublicationLink == "Открыть в каталоге", "После установки библиотека снова предлагает обновление.");
+        Execute(catalog.RestoreSolutionCommand);
+        await Until(() => !catalog.ShowRestore && catalog.ApplySolutionCommand.CanExecute(null), "откат из каталога");
+        var restored = (await readerStore.LoadAsync()).Profiles.Single();
+        Check(!restored.IsEnabled && restored.Profile.Version == revision.Version && !File.Exists(hostsFile),
+            "Версия, выбор и файлы должны восстановиться вместе.");
+        catalog.IsDetailOpen = false;
+        Check(readerShell.CanNavigateWithWheel && reader.PublicationLink == "Посмотреть обновление",
+            "После отката не восстановился переход к доступному обновлению.");
+        Console.WriteLine("PASS Переход к обновлению из библиотеки и блокировка смены раздела под открытым решением.");
+        Console.WriteLine("PASS Установка из карточки и возврат старой редакции, выбора и списков.");
         Console.WriteLine("PASS Проверка и отклонение обновления сохранили прежнюю публикацию. Одобрение обновило ту же карточку.");
 
         await CheckServerAdministrationAsync(server, temp, update);

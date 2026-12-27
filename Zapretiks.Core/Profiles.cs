@@ -43,6 +43,8 @@ public sealed record UserSettings(
     string? LastPage = null,
     bool UseExternalFlowseal = false)
 {
+    public bool CloseToTray { get; init; } = true;
+
     // Older versions wrote this key. Accept it when restoring a library, then omit it on save.
     [JsonPropertyName("autoScanSteam"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool LegacyScanPreference { get => false; init { } }
@@ -50,6 +52,9 @@ public sealed record UserSettings(
 
 public sealed record UserState(UserSettings Settings, InstalledProfile[] Profiles)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InstalledSelection? LastInstall { get; init; }
+
     public static UserState Empty { get; } = new(new(), []);
 }
 
@@ -70,3 +75,7 @@ public interface IProfileTransfer
     Task<SolutionProfile> ImportAsync(string path, CancellationToken cancellationToken = default);
     Task ExportAsync(string path, SolutionProfile profile, CancellationToken cancellationToken = default);
 }
+
+// A matching journal stamp is required before restoring the accompanying selection.
+public sealed record InstalledSelection(string Directory, string Strategy, string[] Active, string[] Previous,
+    string? UndoStamp, string? ChangedId = null, SolutionProfile? PreviousEdition = null);

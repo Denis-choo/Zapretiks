@@ -65,6 +65,16 @@ public sealed class JsonUserStore : IUserStore
         var profiles = state.Profiles.Select(profile => profile is null
             ? throw new InvalidDataException("В библиотеке найдено пустое решение.")
             : profile with { Profile = ProfileJson.NormalizeUnique(profile.Profile, seen) }).ToArray();
+        if (state.LastInstall is { } history)
+        {
+            if (history.Active is null || history.Previous is null || history.Active.Length > MaxProfiles ||
+                history.Previous.Length > MaxProfiles || string.IsNullOrWhiteSpace(history.Directory) ||
+                string.IsNullOrEmpty(history.Strategy))
+                throw new InvalidDataException("Повреждена история установки.");
+            if (history.PreviousEdition is { } prior &&
+                !string.Equals(ProfileValidation.Normalize(prior).Id, history.ChangedId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Не совпадают версии решения.");
+        }
         return state with { Profiles = profiles };
     }
 }

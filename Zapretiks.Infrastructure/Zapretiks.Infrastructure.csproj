@@ -6,6 +6,9 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Zapretiks.Tests" />
+    <InternalsVisibleTo Include="Zapretiks.App" />
+    <InternalsVisibleTo Include="Zapretiks.Login" />
+    <InternalsVisibleTo Include="CommunityCatalog.Smoke" />
     <ProjectReference Include="..\Zapretiks.Core\Zapretiks.Core.csproj" />
     <EmbeddedResource Include="Catalog.json" LogicalName="Zapretiks.Catalog.json" />
     <EmbeddedResource Include="ThirdParty/Flowseal/zapret-discord-youtube-2.0.0.zip" LogicalName="Zapretiks.Flowseal.2.0.0.zip" />

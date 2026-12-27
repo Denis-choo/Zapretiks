@@ -8,10 +8,10 @@ using Zapretiks.Infrastructure;
 
 namespace Zapretiks.App.ViewModels;
 
-internal sealed class CatalogViewModel : ViewModel
+internal sealed partial class CatalogViewModel : ViewModel
 {
     private const string AllCategories = "Все";
-    private const string Solutions = "Решения";
+    private const string Solutions = "Все решения";
     private const string Verified = "Проверенные";
     private const string Community = "Сообщество";
     private const string Demo = "Учебные примеры";
@@ -34,11 +34,11 @@ internal sealed class CatalogViewModel : ViewModel
     private string? statusMessage;
     private IReadOnlyList<string> sources = [Solutions];
     private bool communityRequested;
+    private bool refreshAfterLoad;
     private bool isRefreshingCommunity;
     private bool isDetailOpen;
     private string? communityStatus;
     private int orderIndex, ratingFilterIndex, dateFilterIndex;
-    private int ratingValue = 5;
     private ImageSource? selectedAuthorAvatar;
 
     public CatalogViewModel(Session session, ICatalogService catalog, Action<string> openInLibrary)
@@ -52,6 +52,7 @@ internal sealed class CatalogViewModel : ViewModel
         this.community = community;
         RefreshCommunityCommand = session.Command(RefreshCommunityAsync, () => HasCommunity && !IsRefreshingCommunity);
         ResetFiltersCommand = session.Action(ResetFilters);
+        ResetExtraFiltersCommand = session.Action(ResetExtraFilters);
         InstallCommand = session.Command(SaveToLibraryAsync,
             parameter => session.CanSave && (parameter as ProfileRow ?? SelectedItem) is { IsInstalled: false, IsReference: false });
         OpenReferenceCommand = session.Command(parameter =>
@@ -66,7 +67,8 @@ internal sealed class CatalogViewModel : ViewModel
                 openInLibrary(row.Id);
             return Task.CompletedTask;
         });
-        RateCommand = session.Command(RateSelectedAsync, () => CanRateSelected && !IsRefreshingCommunity);
+        ConfigureDiscussion();
+        ConfigureInstallation();
         DeletePublicationCommand = session.Command(DeleteSelectedAsync, () => CanDeleteSelected && !IsRefreshingCommunity);
         session.Changed += Refresh;
     }
@@ -74,6 +76,7 @@ internal sealed class CatalogViewModel : ViewModel
     public IReadOnlyList<string> Categories { get; } = [AllCategories, "Игры", "Сервисы"];
     public IReadOnlyList<string> Sources => sources;
     public bool HasSourceFilter => Sources.Count > 1;
+    public event Action<IReadOnlyList<SolutionProfile>>? PublicationsLoaded;
     public bool HasCommunity => community is not null;
     public bool IsRefreshingCommunity
     {
@@ -93,18 +96,14 @@ internal sealed class CatalogViewModel : ViewModel
         (RatingFilterIndex > 0 ? 1 : 0) + (DateFilterIndex > 0 ? 1 : 0);
     public string FiltersLabel => ActiveFilters > 0 ? $"Фильтры ({ActiveFilters})" : "Фильтры";
     public bool HasFilters => !string.IsNullOrWhiteSpace(SearchText) || SelectedCategory != AllCategories || ActiveFilters > 0;
-    public IReadOnlyList<string> SortOptions { get; } = ["Сначала новые", "По оценке", "По числу оценок", "По названию"];
-    public IReadOnlyList<string> RatingFilters { get; } = ["Любая оценка", "4 и выше", "С оценками"];
+    public IReadOnlyList<string> SortOptions { get; } = ["Сначала новые", "По рейтингу", "По популярности", "По названию", "Недавно обновлены"];
+    public IReadOnlyList<string> RatingFilters { get; } = ["Любые", "Лайков больше", "Есть оценки"];
     public IReadOnlyList<string> DateFilters { get; } = ["За всё время", "За неделю", "За месяц"];
-    public IReadOnlyList<int> RatingValues { get; } = [1, 2, 3, 4, 5];
-    public int RatingValue { get => ratingValue; set => Set(ref ratingValue, value); }
     public int OrderIndex { get => orderIndex; set { if (Set(ref orderIndex, value)) Refresh(); } }
     public int RatingFilterIndex { get => ratingFilterIndex; set { if (Set(ref ratingFilterIndex, value)) Refresh(); } }
     public int DateFilterIndex { get => dateFilterIndex; set { if (Set(ref dateFilterIndex, value)) Refresh(); } }
     public bool HasMetadata => metadata.Count > 0;
     public bool HasExtraFilters => HasSourceFilter || HasMetadata;
-    public bool CanRateSelected => WebCatalog?.Account is { } account && SelectedItem is { Publication: { } info } && info.AuthorId != account.Id;
-    public bool CanSignInToRate => WebCatalog is { Account: null } && SelectedItem?.Publication is not null;
     public bool CanDeleteSelected => WebCatalog?.Account?.IsAdministrator == true && SelectedItem is { IsCommunityPublication: true };
     public ImageSource? SelectedAuthorAvatar { get => selectedAuthorAvatar; private set => Set(ref selectedAuthorAvatar, value); }
     public string EmptyHint => IsRefreshingCommunity || (HasCommunity && !communityRequested) ? "Загрузка каталога…"
@@ -114,8 +113,11 @@ internal sealed class CatalogViewModel : ViewModel
         get => isDetailOpen;
         set
         {
-            if (!Set(ref isDetailOpen, value)) return;
+            if (isDetailOpen == value) return;
+            if (!value) RememberDraft();
+            Set(ref isDetailOpen, value);
             StatusMessage = null;
+            ResetDetails();
             if (value) _ = LoadSelectedAuthorAsync(SelectedItem?.Publication?.AuthorId);
         }
     }
@@ -126,18 +128,19 @@ internal sealed class CatalogViewModel : ViewModel
         {
             if (!Set(ref selectedItem, value)) return;
             StatusMessage = null;
-            RatingValue = 5;
+            if (IsDetailOpen) ResetDetails();
             RaiseSelectedActions();
         }
     }
     public string? StatusMessage { get => statusMessage; private set => Set(ref statusMessage, value); }
     public ICommand ResetFiltersCommand { get; }
+    public ICommand ResetExtraFiltersCommand { get; }
     public ICommand RefreshCommunityCommand { get; }
     public ICommand InstallCommand { get; }
     public ICommand OpenInLibraryCommand { get; }
     public ICommand OpenReferenceCommand { get; }
-    public ICommand RateCommand { get; }
     public ICommand DeletePublicationCommand { get; }
+    public ICommand? CreateSolutionCommand { get; set; }
     public ICommand? OpenAccountCommand { get; set; }
 
     public string SearchText
@@ -178,12 +181,21 @@ internal sealed class CatalogViewModel : ViewModel
             RefreshCommunityCommand.Execute(null);
     }
 
-    public void OpenDetails(ProfileRow row)
+    public bool ShowDiscussionOnOpen { get; private set; }
+
+    public void OpenDetails(ProfileRow row, bool showDiscussion = false)
     {
         if (!Items.Any(item => item.Id == row.Id)) ResetFilters();
         if (Items.FirstOrDefault(item => item.Id == row.Id) is not { } current) return;
         SelectedItem = current;
+        ShowDiscussionOnOpen = showDiscussion;
         IsDetailOpen = true;
+    }
+
+    internal void RefreshAfterPublication()
+    {
+        if (IsRefreshingCommunity) refreshAfterLoad = true;
+        else _ = RefreshCommunityAsync();
     }
 
     public async Task RefreshCommunityAsync()
@@ -194,12 +206,22 @@ internal sealed class CatalogViewModel : ViewModel
         CommunityStatus = null;
         try
         {
-            var incoming = await community.LoadPublishedAsync();
-            metadata = WebCatalog is { } catalogClient
-                ? (await catalogClient.LoadMetadataAsync()).ToDictionary(item => item.Id, StringComparer.OrdinalIgnoreCase)
-                : new Dictionary<string, CatalogPublicationInfo>();
+            if (WebCatalog is { UsesTatNet: true } tatNet)
+            {
+                var (snapshot, offline) = await tatNet.LoadSnapshotAsync(session.DataDirectory);
+                metadata = snapshot.Metadata.ToDictionary(item => item.Id, StringComparer.OrdinalIgnoreCase);
+                published = snapshot.Solutions;
+                if (offline) CommunityStatus = "Нет связи. Показана последняя сохранённая версия каталога.";
+            }
+            else
+            {
+                var incoming = await community.LoadPublishedAsync();
+                metadata = WebCatalog is { } catalogClient
+                    ? (await catalogClient.LoadMetadataAsync()).ToDictionary(item => item.Id, StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, CatalogPublicationInfo>();
+                published = incoming;
+            }
             authors.Clear();
-            published = incoming;
             RebuildCatalog();
         }
         catch (Exception)
@@ -210,21 +232,20 @@ internal sealed class CatalogViewModel : ViewModel
         {
             IsRefreshingCommunity = false;
             CommandManager.InvalidateRequerySuggested();
+            if (refreshAfterLoad)
+            {
+                refreshAfterLoad = false;
+                _ = RefreshCommunityAsync();
+            }
         }
     }
 
     public void AccountChanged()
     {
+        if (WebCatalog?.Account is null) drafts.Clear();
         RaiseSelectedActions();
+        if (IsDetailOpen) ResetDetails();
         if (RefreshCommunityCommand.CanExecute(null)) RefreshCommunityCommand.Execute(null);
-    }
-
-    private async Task RateSelectedAsync()
-    {
-        if (WebCatalog is not { } client || SelectedItem is not { } row) return;
-        await client.RateAsync(row.Id, RatingValue);
-        await RefreshCommunityAsync();
-        if (SelectedItem?.Id == row.Id) StatusMessage = "Оценка сохранена";
     }
 
     private async Task DeleteSelectedAsync()
@@ -239,11 +260,14 @@ internal sealed class CatalogViewModel : ViewModel
 
     private void RaiseSelectedActions()
     {
-        Raise(nameof(CanRateSelected));
-        Raise(nameof(CanSignInToRate));
+        RaiseDiscussion();
         Raise(nameof(CanDeleteSelected));
         CommandManager.InvalidateRequerySuggested();
-        if (IsDetailOpen) _ = LoadSelectedAuthorAsync(SelectedItem?.Publication?.AuthorId);
+        if (IsDetailOpen)
+        {
+            _ = LoadSelectedAuthorAsync(SelectedItem?.Publication?.AuthorId);
+            _ = PrepareInstallAsync();
+        }
     }
 
     private async Task LoadSelectedAuthorAsync(Guid? id)
@@ -274,6 +298,7 @@ internal sealed class CatalogViewModel : ViewModel
         profiles = [.. published.Where(item => ids.Add(item.Id)), .. builtIn];
         UpdateSources();
         Refresh();
+        PublicationsLoaded?.Invoke(published);
     }
 
     private async Task SaveToLibraryAsync(object? parameter)
@@ -312,7 +337,7 @@ internal sealed class CatalogViewModel : ViewModel
         var featured = rows.Where(row => !row.IsDemo)
             .OrderByDescending(row => row.PublicationDate)
             .ThenBy(row => row.Title, StringComparer.CurrentCultureIgnoreCase)
-            .Take(3).ToArray();
+            .Take(4).ToArray();
         if (!Featured.SequenceEqual(featured))
         {
             Featured = featured;
@@ -327,24 +352,27 @@ internal sealed class CatalogViewModel : ViewModel
         };
         var visible = rows.Where(row => (SelectedCategory == AllCategories || row.CategoryLabel == SelectedCategory)
             && MatchesSource(row)
-            && (MatchesQuery(row.Profile, query) || row.Author.Contains(query, StringComparison.CurrentCultureIgnoreCase))
+            && CatalogSearch.Matches(row.Profile, row.Author, query)
             && row.PublicationDate >= after
-            && (RatingFilterIndex == 0 || row.Publication?.Rating >= (RatingFilterIndex == 1 ? 4 : 1)));
+            && (RatingFilterIndex == 0 || row.Publication is { Votes: > 0 } stats && (RatingFilterIndex == 2 || stats.Likes > stats.Dislikes)));
         items = (OrderIndex switch
         {
-            1 => visible.OrderByDescending(row => row.Publication?.Rating).ThenByDescending(row => row.Publication?.RatingCount),
-            2 => visible.OrderByDescending(row => row.Publication?.RatingCount).ThenByDescending(row => row.Publication?.Rating),
+            1 => visible.OrderByDescending(row => row.Publication?.Score).ThenByDescending(row => row.Publication?.Votes),
+            2 => visible.OrderByDescending(row => row.Publication?.Votes).ThenByDescending(row => row.Publication?.Likes),
             3 => visible.OrderBy(row => row.Title, StringComparer.CurrentCultureIgnoreCase),
-            _ => visible.OrderByDescending(row => row.PublicationDate).ThenBy(row => row.Title, StringComparer.CurrentCultureIgnoreCase)
+            4 => visible.OrderByDescending(row => row.PublicationDate),
+            _ => visible.OrderByDescending(row => row.CreationDate).ThenBy(row => row.Title, StringComparer.CurrentCultureIgnoreCase)
         }).ToArray();
         Raise(nameof(Items));
         Raise(nameof(HasItems));
         Raise(nameof(HasFilters));
         Raise(nameof(FiltersLabel));
+        Raise(nameof(ActiveFilters));
         Raise(nameof(EmptyHint));
         Raise(nameof(HasMetadata));
         Raise(nameof(HasExtraFilters));
-        selectedItem = items.FirstOrDefault(row => row.Id == previousId);
+        selectedItem = items.FirstOrDefault(row => row.Id == previousId)
+            ?? (IsDetailOpen ? rows.FirstOrDefault(row => row.Id == previousId) : null);
         if (selectedItem is null)
         {
             IsDetailOpen = false;
@@ -353,13 +381,6 @@ internal sealed class CatalogViewModel : ViewModel
         Raise(nameof(SelectedItem));
         RaiseSelectedActions();
     }
-
-    private static bool MatchesQuery(SolutionProfile profile, string query) =>
-        query.Length == 0 ||
-        profile.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-        profile.Description.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-        profile.IncludeDomains.Concat(profile.ExcludeDomains).Concat(profile.IncludeNetworks).Concat(profile.ExcludeNetworks)
-            .Any(address => address.Contains(query, StringComparison.OrdinalIgnoreCase));
 
     private void UpdateSources()
     {
@@ -398,6 +419,11 @@ internal sealed class CatalogViewModel : ViewModel
     {
         Set(ref searchText, string.Empty, nameof(SearchText));
         Set(ref selectedCategory, AllCategories, nameof(SelectedCategory));
+        ResetExtraFilters();
+    }
+
+    private void ResetExtraFilters()
+    {
         Set(ref selectedSource, Solutions, nameof(SelectedSource));
         Set(ref ratingFilterIndex, 0, nameof(RatingFilterIndex));
         Set(ref dateFilterIndex, 0, nameof(DateFilterIndex));

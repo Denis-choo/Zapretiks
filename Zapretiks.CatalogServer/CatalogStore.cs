@@ -21,6 +21,7 @@ internal sealed record CatalogEntry(string LocalId, Submission Latest, [property
     Guid? AccountId = null, DateTimeOffset? PublishedAt = null, Dictionary<Guid, int>? Ratings = null,
     DateTimeOffset? RemovedAt = null);
 internal sealed record SubmissionResult(Guid Id, string Status);
+internal sealed class PublicationLimitException : Exception;
 internal enum ReviewResult { Saved, Missing, Conflict }
 
 internal sealed class CatalogStore : IDisposable
@@ -31,6 +32,8 @@ internal sealed class CatalogStore : IDisposable
     private readonly string path;
     private readonly FileStream processLock;
     private readonly object writeLock = new();
+    private readonly bool reviewKeySubmissions;
+    private readonly Dictionary<string, Queue<DateTimeOffset>> recentPublications = new(StringComparer.OrdinalIgnoreCase);
     // Published snapshots are replaced only after an atomic save. Readers never edit them.
     private volatile CatalogEntry[] entries;
 
@@ -43,8 +46,9 @@ internal sealed class CatalogStore : IDisposable
         Converters = { new JsonStringEnumConverter<ProfileCategory>(JsonNamingPolicy.CamelCase, allowIntegerValues: false) }
     };
 
-    public CatalogStore(string directory)
+    public CatalogStore(string directory, bool reviewKeySubmissions = false)
     {
+        this.reviewKeySubmissions = reviewKeySubmissions;
         Directory.CreateDirectory(directory);
         path = Path.Combine(directory, CatalogSnapshot.FileName);
         processLock = CatalogSnapshot.LockDirectory(directory);
@@ -81,10 +85,10 @@ internal sealed class CatalogStore : IDisposable
             entry.Latest.RejectionReason, entry.Latest.Solution)).ToArray();
 
     public (SubmissionResult Receipt, bool Created) Submit(SolutionProfile input, string author,
-        Guid? accountId = null, bool publishImmediately = false)
+        Guid? accountId = null)
     {
         if (input.IsDemo || input.IsVerified || input.ReportUrl != null)
-            throw new InvalidDataException("На модерацию можно отправить собственное решение с адресами.");
+            throw new InvalidDataException("Опубликовать можно своё решение с адресами.");
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var normalized = ProfileValidation.Normalize(input with { Author = author, Source = CommunityPublication.Source, UpdatedAt = today });
@@ -103,17 +107,29 @@ internal sealed class CatalogStore : IDisposable
 
             var existing = previous?.Latest;
             var solution = normalized with { Id = existing?.Solution.Id ?? $"community-{Guid.NewGuid():N}" };
-            // A retry can arrive on another day, or after the moderator has already made a decision.
-            if (existing != null && SameContent(existing.Solution, solution))
+            // A standalone server may still opt into the legacy key-based import queue.
+            bool publishImmediately = accountId.HasValue || !reviewKeySubmissions;
+            if (existing != null && !(publishImmediately && existing.Status == "pending") && SameContent(existing.Solution, solution))
                 return (new(existing.Id, existing.Status), false);
+
+            var now = DateTimeOffset.UtcNow;
+            var publisher = accountId?.ToString("N") ?? author;
+            if (!recentPublications.TryGetValue(publisher, out var recent)) recent = new();
+            while (recent.Count > 0 && recent.Peek() <= now.AddMinutes(-1)) recent.Dequeue();
+            if (publishImmediately && recent.Count >= 3) throw new PublicationLimitException();
 
             var submission = new Submission(Guid.NewGuid(), publishImmediately ? "approved" : "pending", solution);
             var entry = new CatalogEntry(normalized.Id, submission, publishImmediately ? solution : previous?.Published,
-                accountId, publishImmediately ? DateTimeOffset.UtcNow : previous?.PublishedAt, previous?.Ratings);
+                accountId, publishImmediately ? now : previous?.PublishedAt, previous?.Ratings);
             var next = index < 0 ? [.. entries, entry] : (CatalogEntry[])entries.Clone();
             if (index >= 0) next[index] = entry;
             if (publishImmediately) CheckPublishedSize(next);
             Save(next);
+            if (publishImmediately)
+            {
+                recent.Enqueue(now);
+                recentPublications[publisher] = recent;
+            }
             return (new(submission.Id, submission.Status), true);
         }
     }

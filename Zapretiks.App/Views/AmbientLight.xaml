@@ -1,0 +1,89 @@
+<UserControl x:Class="Zapretiks.App.Views.AmbientLight"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:Zapretiks.App"
+             IsHitTestVisible="False" Focusable="False" ClipToBounds="True"
+             Loaded="OnLoaded" Unloaded="OnUnloaded">
+    <UserControl.Resources>
+        <SineEase x:Key="Float" EasingMode="EaseInOut" />
+        <!-- Move cached light layers independently. No per-frame blur or layout passes. -->
+        <Storyboard x:Key="Drift" Timeline.DesiredFrameRate="30">
+            <DoubleAnimation Storyboard.TargetName="Violet" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                             From="0" To="-42" Duration="0:0:7.8" EasingFunction="{StaticResource Float}"
+                             AutoReverse="True" RepeatBehavior="Forever" />
+            <DoubleAnimation Storyboard.TargetName="Violet" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
+                             From="0" To="-62" Duration="0:0:11.5" EasingFunction="{StaticResource Float}"
+                             AutoReverse="True" RepeatBehavior="Forever" />
+            <DoubleAnimation Storyboard.TargetName="Rose" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                             From="0" To="38" Duration="0:0:6.2" EasingFunction="{StaticResource Float}"
+                             AutoReverse="True" RepeatBehavior="Forever" />
+            <DoubleAnimation Storyboard.TargetName="Rose" Storyboard.TargetProperty="Opacity"
+                             From=".60" To=".33" Duration="0:0:5.4" EasingFunction="{StaticResource Float}"
+                             AutoReverse="True" RepeatBehavior="Forever" />
+        </Storyboard>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.Style>
+            <Style TargetType="Grid">
+                <Setter Property="ui:Motion.Fade" Value=".23" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding SelectedPageKey}" Value="Home">
+                        <Setter Property="ui:Motion.Fade" Value="1" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Grid.Style>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="36*" />
+            <ColumnDefinition Width="64*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="78*" />
+            <RowDefinition Height="22*" />
+        </Grid.RowDefinitions>
+        <Border Grid.Column="1" Margin="-100,-60,-128,0">
+            <Border.Background>
+                <RadialGradientBrush Center=".68,.5" GradientOrigin=".68,.5" RadiusX=".48" RadiusY=".49">
+                    <GradientStop Color="#21463CCF" Offset="0" />
+                    <GradientStop Color="#193534A1" Offset=".62" />
+                    <GradientStop Color="#00532FD0" Offset="1" />
+                </RadialGradientBrush>
+            </Border.Background>
+        </Border>
+        <Grid Grid.Column="1" Margin="-45,-60,-96,-55">
+            <Grid.OpacityMask>
+                <RadialGradientBrush Center=".89,.53" GradientOrigin=".89,.53" RadiusX=".82" RadiusY=".47">
+                    <GradientStop Color="White" Offset=".08" />
+                    <GradientStop Color="#75FFFFFF" Offset=".51" />
+                    <GradientStop Color="#00FFFFFF" Offset="1" />
+                </RadialGradientBrush>
+            </Grid.OpacityMask>
+            <Border x:Name="Violet" CacheMode="BitmapCache" RenderTransformOrigin=".5,.5">
+                <Border.RenderTransform><TranslateTransform /></Border.RenderTransform>
+                <Border.Background>
+                    <RadialGradientBrush Center=".22,.01" GradientOrigin=".22,.01" RadiusX=".83" RadiusY=".79">
+                        <GradientStop Color="#005344EB" Offset=".41" />
+                        <GradientStop Color="#22452CBA" Offset=".68" />
+                        <GradientStop Color="#454642D4" Offset=".801" />
+                        <GradientStop Color="#505B52EE" Offset=".843" />
+                        <GradientStop Color="#274D54CE" Offset=".87" />
+                        <GradientStop Color="#008349DF" Offset="1" />
+                    </RadialGradientBrush>
+                </Border.Background>
+            </Border>
+            <Border x:Name="Rose" CacheMode="BitmapCache" Opacity=".60">
+                <Border.RenderTransform><TranslateTransform /></Border.RenderTransform>
+                <Border.Background>
+                    <RadialGradientBrush Center="1.03,1.08" GradientOrigin="1.03,1.08" RadiusX=".89" RadiusY=".84">
+                        <GradientStop Color="#007A36E2" Offset=".27" />
+                        <GradientStop Color="#265331C0" Offset=".55" />
+                        <GradientStop Color="#5C6E48DB" Offset=".683" />
+                        <GradientStop Color="#74634DDB" Offset=".704" />
+                        <GradientStop Color="#405C3EBA" Offset=".734" />
+                        <GradientStop Color="#006A30D5" Offset=".95" />
+                    </RadialGradientBrush>
+                </Border.Background>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

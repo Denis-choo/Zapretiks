@@ -16,10 +16,9 @@ internal sealed class AccountViewModel : ViewModel
     private string nickname = "";
     private string message = "";
     private bool hasError;
+    private bool emailAlreadyRegistered;
     private bool busy;
     private IReadOnlyList<AccountPublicationRow> publications = [];
-    private IReadOnlyList<AccountReviewRow> queue = [];
-    private AccountReviewRow? selectedReview;
 
     public AccountViewModel(Session session, CommunityCatalogClient? client, Action accountChanged,
         Action<CatalogOwnPublication> editPublication)
@@ -27,26 +26,53 @@ internal sealed class AccountViewModel : ViewModel
         this.client = client;
         this.accountChanged = accountChanged;
         this.editPublication = editPublication;
+        LoadProfile();
+        if (client is not null)
+        {
+            var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            client.SessionExpired += () => dispatcher.InvokeAsync(() =>
+            {
+                if (!SignedIn) ReloadAccount();
+            });
+        }
         RefreshCommand = session.Command(() => RunAsync(LoadAsync), () => SignedIn && !Busy);
         LogOutCommand = session.Command(() => RunAsync(async () =>
         {
             try { await client!.LogOutAsync(); }
             finally { ReloadAccount(); }
         }), () => SignedIn && !Busy);
+        BeginEditCommand = session.Command(() =>
+        {
+            ClearMessage();
+            IsEditing = true;
+            return Task.CompletedTask;
+        }, () => SignedIn && !Busy && !IsEditing);
+        CancelEditCommand = session.Command(() =>
+        {
+            ClearMessage();
+            LoadProfile();
+            return Task.CompletedTask;
+        }, () => SignedIn && !Busy && IsEditing);
         SaveProfileCommand = session.Command(() => RunAsync(async () =>
         {
             await client!.UpdateProfileAsync(new(Nickname, avatar));
             LoadProfile();
             accountChanged();
             Message = "Профиль обновлён.";
-        }), () => SignedIn && !Busy);
+        }), () => SignedIn && !Busy && HasChanges && !string.IsNullOrWhiteSpace(Nickname));
         ChooseAvatarCommand = session.Command(() => RunAsync(async () =>
         {
             if (session.Dialogs.ChooseCover("Выберите аватар") is { } path)
-                SetAvatar(await SolutionCover.ReadFileAsync(path, 192, 64 * 1024));
+            {
+                var picture = await SolutionCover.ReadFileAsync(path, 192, 64 * 1024);
+                IsEditing = true;
+                SetAvatar(picture);
+            }
         }), () => SignedIn && !Busy);
         RemoveAvatarCommand = session.Command(_ =>
         {
+            ClearMessage();
+            IsEditing = true;
             SetAvatar(null);
             return Task.CompletedTask;
         }, _ => SignedIn && !Busy && avatar is not null);
@@ -56,38 +82,58 @@ internal sealed class AccountViewModel : ViewModel
                 this.editPublication(row.Publication);
             return Task.CompletedTask;
         }, parameter => SignedIn && !Busy && parameter is AccountPublicationRow { CanEdit: true });
-        ApproveCommand = session.Command(() => ReviewAsync(true), () => IsAdministrator && !Busy && SelectedReview is not null);
-        RejectCommand = session.Command(() => ReviewAsync(false), () => IsAdministrator && !Busy && SelectedReview is not null);
     }
+
+    public event Action<IReadOnlyList<CatalogOwnPublication>>? PublicationsLoaded;
 
     public bool Enabled => client is not null;
     public bool SignedIn => client?.Account is not null;
     public bool ShowSignIn => Enabled && !SignedIn;
     public bool IsAdministrator => client?.Account?.IsAdministrator == true;
     public string Email => client?.Account?.Email ?? "";
-    public string Nickname { get => nickname; set => Set(ref nickname, value); }
+    private bool editing;
+    public bool IsEditing
+    {
+        get => editing;
+        private set { if (Set(ref editing, value)) CommandManager.InvalidateRequerySuggested(); }
+    }
+    public string DisplayName => client?.Account?.Nickname ?? "Войти";
+    public string Initial => string.IsNullOrWhiteSpace(DisplayName) ? "?" :
+        System.Globalization.StringInfo.GetNextTextElement(DisplayName.Trim()).ToUpperInvariant();
+    public ImageSource? SavedAvatar => SolutionCover.Decode(client?.Account?.Avatar);
+    public string PhotoAction => avatar is null ? "Выбрать фото" : "Сменить фото";
+    public bool HasChanges => client?.Account is { } account &&
+        (Nickname.Trim() != account.Nickname || avatar != account.Avatar);
+    public string Nickname
+    {
+        get => nickname;
+        set
+        {
+            if (!Set(ref nickname, value)) return;
+            Raise(nameof(HasChanges));
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
     public ImageSource? Avatar => SolutionCover.Decode(avatar);
     public string Message { get => message; private set => Set(ref message, value); }
     public bool HasError { get => hasError; private set => Set(ref hasError, value); }
+    public bool EmailAlreadyRegistered { get => emailAlreadyRegistered; private set => Set(ref emailAlreadyRegistered, value); }
     public TimeSpan? RetryAfter { get; private set; }
     public bool Busy { get => busy; private set => Set(ref busy, value); }
     public IReadOnlyList<AccountPublicationRow> Publications { get => publications; private set => Set(ref publications, value); }
-    public IReadOnlyList<AccountReviewRow> Queue { get => queue; private set => Set(ref queue, value); }
-    public AccountReviewRow? SelectedReview { get => selectedReview; set => Set(ref selectedReview, value); }
-    public string RejectionReason { get; set; } = "";
     public ICommand RefreshCommand { get; }
     public ICommand LogOutCommand { get; }
+    public ICommand BeginEditCommand { get; }
+    public ICommand CancelEditCommand { get; }
     public ICommand SaveProfileCommand { get; }
     public ICommand ChooseAvatarCommand { get; }
     public ICommand RemoveAvatarCommand { get; }
     public ICommand EditPublicationCommand { get; }
-    public ICommand ApproveCommand { get; }
-    public ICommand RejectCommand { get; }
 
     public Task<bool> SendCodeAsync(string email, bool reset) => RunAsync(async () =>
     {
         await client!.RequestCodeAsync(email, reset);
-        Message = "Письмо отправлено.";
+        Message = "Проверьте почту. Письмо с кодом может идти до двух минут.";
     });
 
     public Task<bool> SignInAsync(string email, string password) => RunAsync(async () =>
@@ -109,8 +155,35 @@ internal sealed class AccountViewModel : ViewModel
 
     public void ConfirmPasswordReset() => Message = "Пароль изменён.";
 
+    private DateTimeOffset nextRefresh;
+
+    internal async Task RefreshSavedAccountAsync()
+    {
+        if (client?.Account is not { } previous || Busy || DateTimeOffset.UtcNow < nextRefresh) return;
+        nextRefresh = DateTimeOffset.UtcNow.AddMinutes(2);
+        try
+        {
+            await client.RefreshAccountAsync();
+            nextRefresh = DateTimeOffset.UtcNow.AddHours(12);
+            if (client.Account is { } updated && updated.Id == previous.Id && updated != previous && !Busy)
+            {
+                if (!IsEditing && Nickname == previous.Nickname && avatar == previous.Avatar) LoadProfile();
+                else UpdateIdentity();
+                Raise(nameof(Email));
+                Raise(nameof(IsAdministrator));
+                accountChanged();
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or InvalidOperationException
+            or UnauthorizedAccessException or IOException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            // The client evicts only a rejected session. Offline and transient failures preserve the local account.
+        }
+    }
+
     public void OnOpened()
     {
+        if (!SignedIn && !Busy) ClearMessage();
         if (RefreshCommand.CanExecute(null)) RefreshCommand.Execute(null);
     }
 
@@ -118,23 +191,8 @@ internal sealed class AccountViewModel : ViewModel
     {
         var own = await client!.LoadMyPublicationsAsync();
         Publications = own.Select(item => new AccountPublicationRow(item)).ToArray();
-        if (!IsAdministrator) return;
-        var previous = SelectedReview?.Id;
-        Queue = (await client.LoadReviewQueueAsync()).Select(item => new AccountReviewRow(item.Id,
-            new ProfileRow(item.Solution, false))).ToArray();
-        SelectedReview = Queue.FirstOrDefault(item => item.Id == previous) ?? Queue.FirstOrDefault();
+        PublicationsLoaded?.Invoke(own);
     }
-
-    private Task ReviewAsync(bool approve) => RunAsync(async () =>
-    {
-        if (SelectedReview is not { } review) return;
-        await client!.ReviewAsync(review.Id, approve, RejectionReason.Trim());
-        RejectionReason = "";
-        Raise(nameof(RejectionReason));
-        Message = approve ? "Решение опубликовано." : "Заявка отклонена.";
-        accountChanged();
-        await LoadAsync();
-    });
 
     private async Task<bool> RunAsync(Func<Task> action)
     {
@@ -150,7 +208,7 @@ internal sealed class AccountViewModel : ViewModel
         catch (Exception error) when (error is InvalidOperationException or InvalidDataException or HttpRequestException or
             UnauthorizedAccessException or IOException or OperationCanceledException)
         {
-            if (error is UnauthorizedAccessException && !SignedIn) ReloadAccount();
+            if (error is EmailAlreadyRegisteredException) EmailAlreadyRegistered = true;
             if (error is CodeRetryException retry) RetryAfter = retry.Delay;
             ShowError(error switch
             {
@@ -177,21 +235,30 @@ internal sealed class AccountViewModel : ViewModel
     {
         Message = "";
         HasError = false;
+        EmailAlreadyRegistered = false;
         RetryAfter = null;
     }
 
     private void LoadProfile()
     {
+        IsEditing = false;
         Nickname = client?.Account?.Nickname ?? "";
         SetAvatar(client?.Account?.Avatar);
+        UpdateIdentity();
+    }
+
+    private void UpdateIdentity()
+    {
+        Raise(nameof(DisplayName));
+        Raise(nameof(Initial));
+        Raise(nameof(SavedAvatar));
+        Raise(nameof(HasChanges));
     }
 
     private void ReloadAccount()
     {
         LoadProfile();
         Publications = [];
-        Queue = [];
-        SelectedReview = null;
         Raise(nameof(SignedIn));
         Raise(nameof(IsAdministrator));
         Raise(nameof(ShowSignIn));
@@ -203,6 +270,8 @@ internal sealed class AccountViewModel : ViewModel
     {
         avatar = value;
         Raise(nameof(Avatar));
+        Raise(nameof(PhotoAction));
+        Raise(nameof(HasChanges));
         CommandManager.InvalidateRequerySuggested();
     }
 }
@@ -210,6 +279,8 @@ internal sealed class AccountViewModel : ViewModel
 internal sealed record AccountPublicationRow(CatalogOwnPublication Publication)
 {
     public string Title => Publication.Solution.Name;
+    public ImageSource? Cover => SolutionCover.Decode(Publication.Solution.CoverImage);
+    public string Category => Publication.Solution.Category == ProfileCategory.Games ? "Игры" : "Сервисы";
     public bool CanEdit => Publication.Status != "removed";
     public string State => Publication.Status switch
     {
@@ -218,9 +289,4 @@ internal sealed record AccountPublicationRow(CatalogOwnPublication Publication)
         "removed" => "Снято администратором",
         _ => "На проверке"
     };
-}
-
-internal sealed record AccountReviewRow(Guid Id, ProfileRow Profile)
-{
-    public string Title => Profile.Title;
 }

@@ -10,6 +10,73 @@ internal static class ConfigurationEditorTests
     private const string IpSet = "ipset-all.txt";
     private const string ExcludedIp = "ipset-exclude-user.txt";
 
+    public static async Task FilterSettings()
+    {
+        using var temp = Directory.CreateTempSubdirectory("zapretiks-filters-").ToCleanup();
+        var installation = await new BundledFlowseal(temp.Path, new FlowsealInspector()).PrepareAsync();
+        var filters = new FlowsealFilters(temp.Path);
+        var lists = new FlowsealConfigurationEditor(temp.Path);
+        var file = Path.Combine(installation.Directory, "lists", IpSet);
+        var flag = Path.Combine(installation.Directory, "utils", "game_filter.enabled");
+        var backup = File.ReadAllBytes(file + ".backup");
+        var start = await filters.ReadAsync(installation);
+        Check(start.SupportsGame && start.SupportsIpSet && start.CanRestoreList && start.IpSet == IpSetMode.Disabled,
+            "The bundled installation starts with IPSet none and a restorable list.");
+        foreach (var bad in new[] { "", "-1", "0", "65536", "9000-100", "100,,200", "1-2-3", "123&echo", "3\nmode=all" })
+        {
+            try { await filters.SaveAsync(installation, start, new(GameFilterMode.Tcp, bad), IpSetMode.List); }
+            catch (InvalidDataException) { continue; }
+            throw new Exception("Accepted malformed port range.");
+        }
+        Check(start == await filters.ReadAsync(installation), "A failed validation changed the filters.");
+        var saved = await filters.SaveAsync(installation, start, new(GameFilterMode.Both, "443, 80, 80", "123,3074-4000,4000-4010"), IpSetMode.List);
+        Check(saved.Game == new GameFilter(GameFilterMode.Both, "80,443", "123,3074-4010") &&
+            File.ReadAllText(flag) == "mode=all\r\ntcp=80,443\r\nudp=123,3074-4010\r\n" &&
+            File.ReadAllBytes(file).SequenceEqual(backup), "Game Filter port ranges or the original list were lost.");
+        await ExpectStale(() => filters.SaveAsync(installation, start, start.Game, IpSetMode.Any));
+        File.AppendAllText(file, "198.51.100.42/32\r\n");
+        var custom = File.ReadAllBytes(file);
+        await ExpectStale(() => filters.SaveAsync(installation, saved, saved.Game, IpSetMode.Any));
+        var all = await filters.SaveAsync(installation, await filters.ReadAsync(installation), saved.Game with { Mode = GameFilterMode.Udp }, IpSetMode.Any);
+        Check(all.IpSet == IpSetMode.Any && new FileInfo(file).Length == 0 &&
+            File.ReadAllBytes(file + ".backup").SequenceEqual(custom), "IPSet any or a manual address was lost.");
+        var plan = await lists.CreateAsync(installation, Strategy, []);
+        Check(plan.CanUndo, "Changing both IPSet files must be recoverable.");
+        await lists.UndoAsync(installation, plan);
+        Check(File.ReadAllBytes(file).SequenceEqual(custom) && File.ReadAllBytes(file + ".backup").SequenceEqual(backup),
+            "Undo did not restore both lists.");
+        var off = await filters.SaveAsync(installation, await filters.ReadAsync(installation), new(GameFilterMode.Disabled), IpSetMode.Disabled);
+        Check(off.IpSet == IpSetMode.Disabled && File.ReadAllText(file).Trim()=="203.0.113.113/32", "Invalid none marker.");
+        var selected = new[] { Solution("only", [], networks: ["192.0.2.45"]) };
+        await lists.ApplyAsync(installation, Strategy, selected, await lists.CreateAsync(installation, Strategy, selected));
+        var only = await filters.ReadAsync(installation);
+        Check(only.IpSet == IpSetMode.Solutions && only.SolutionIps == 1, "Managed-only list is not the full stock list.");
+        var restored = await filters.SaveAsync(installation, only, new(GameFilterMode.Tcp), IpSetMode.List);
+        Check(File.ReadAllText(file).Contains("192.0.2.45") && restored.IpSet == IpSetMode.List,
+            "Restoring IPSet discarded the active solution.");
+        var scoped = await filters.SaveAsync(installation, restored, restored.Game, IpSetMode.Solutions);
+        Check(scoped.IpSet == IpSetMode.Solutions && File.ReadAllText(file).Contains("192.0.2.45") &&
+            !File.ReadAllText(file).Contains("198.51.100.42") && File.ReadAllBytes(file + ".backup").SequenceEqual(custom),
+            "IPSet scoped to solutions must preserve the original list.");
+        await filters.SaveAsync(installation, scoped, scoped.Game, IpSetMode.List);
+        await lists.ApplyAsync(installation, Strategy, [], await lists.CreateAsync(installation, Strategy, []));
+        Check(File.ReadAllBytes(file).SequenceEqual(custom), "Removing solution IPs damaged the user's list.");
+        File.Delete(file + ".backup");
+        File.WriteAllBytes(file, []);
+        var missing = await filters.ReadAsync(installation);
+        await ExpectStale(() => filters.SaveAsync(installation, missing, start.Game, IpSetMode.List));
+        Check(missing == await filters.ReadAsync(installation), "Missing backup should block both changes.");
+        File.WriteAllText(file + ".backup", "192.0.2.15\nnot-an-address\n");
+        var damaged = await filters.ReadAsync(installation);
+        try
+        {
+            await filters.SaveAsync(installation, damaged, start.Game, IpSetMode.List);
+            throw new Exception("A damaged backup was activated.");
+        }
+        catch (InvalidDataException) { }
+        Check(damaged == await filters.ReadAsync(installation), "A damaged backup changed the active filters.");
+    }
+
     public static async Task ApplyAndUndo()
     {
         using var temp = Directory.CreateTempSubdirectory("zapretiks-apply-").ToCleanup();
@@ -73,8 +140,10 @@ internal static class ConfigurationEditorTests
         {
             var plan = await editor.CreateAsync(installation, strategy.FileName, selected);
             Check(plan.CanApply && plan.Files.Single(f => f.FileName == Hosts).Additions.SequenceEqual(
-                ["a.test", "b.test", "exact.test", "only.test", "shared.test", "sub.only.test"]),
+                ["a.test", "b.test", "exact.test", "only.test", "shared.test"]),
                 $"{strategy.FileName} must respect stock lists and merge domains.");
+            Check(plan.CoveredCount >= 2 && plan.BlockedSolutions.Contains("first"),
+                "Parent host and stock coverage are counted and shadowed solutions are reported.");
             Check(plan.Files.Single(f => f.FileName == Excluded).Additions.SequenceEqual(["shared-exclusion.test"]),
                 $"{strategy.FileName} must merge host exclusions.");
             Check(plan.Files.Single(f => f.FileName == IpSet).Additions.SequenceEqual(["192.0.2.7", "192.0.2.9", "2001:db8::9"]),

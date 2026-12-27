@@ -1,5 +1,6 @@
 using System.Windows;
 using Microsoft.Win32;
+using Zapretiks.App.Views;
 using Zapretiks.Core;
 
 namespace Zapretiks.App;
@@ -9,19 +10,38 @@ internal sealed class DesktopDialogs
     public bool ConfirmExternalStop(IReadOnlyList<ZapretProcessIdentity> targets)
     {
         var files = string.Join(Environment.NewLine, targets.Select(item => item.ExecutablePath).Distinct(StringComparer.OrdinalIgnoreCase));
-        var message = $"Остановить внешний zapret? Активные подключения могут прерваться.\n\n{files}";
-        return MessageBox.Show(Application.Current.MainWindow, message, "Остановка внешнего zapret",
-            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        return ActionDialog.Present(new("Остановить внешний zapret?",
+            "Активные подключения могут прерваться.", "Остановить", files));
     }
 
-    public bool ConfirmPublicationRemoval(string title) => MessageBox.Show(Application.Current.MainWindow,
-        $"Убрать «{title}» из публичного каталога?", "Удаление публикации",
-        MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+    public bool ConfirmPublicationRemoval(string title)
+    {
+        var shortTitle = title.Length <= 24 && title.IndexOfAny(['\n', '\r']) < 0;
+        return ActionDialog.Present(new(
+            shortTitle ? $"Убрать «{title}» из каталога?" : "Убрать решение из каталога?",
+            "Установленные копии сохранятся.", "Убрать", shortTitle ? null : title));
+    }
+
+    public bool ConfirmCommentRemoval(SolutionComment post) => ActionDialog.Present(new(
+        "Удалить комментарий?", "Ответы останутся в обсуждении.", "Удалить", post.Message));
+
+    public static void ShowStartupError() => ActionDialog.Present(new(
+        "Не удалось открыть Zapretiks", "Проверьте, есть ли значок Zapretiks в трее рядом с часами."));
 
     public string? ChooseFolder()
     {
         var dialog = new OpenFolderDialog { Title = "Выберите папку распакованной сборки zapret" };
         return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FolderName : null;
+    }
+
+    public string? ChooseAddressFile()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Добавить адреса из файла",
+            Filter = "Список адресов (*.txt;*.list;*.hosts)|*.txt;*.list;*.hosts|Все файлы (*.*)|*.*"
+        };
+        return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;
     }
 
     public string? ImportProfile()

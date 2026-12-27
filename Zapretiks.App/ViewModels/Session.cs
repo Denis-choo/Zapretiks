@@ -9,7 +9,7 @@ namespace Zapretiks.App.ViewModels;
 
 internal enum NotificationKind { Information, Success, Warning, Error }
 
-internal sealed class Session
+internal sealed partial class Session
 {
     private readonly IUserStore store;
     private readonly IZapretInspector inspector;
@@ -41,9 +41,10 @@ internal sealed class Session
         this.bundledFlowseal = bundledFlowseal;
         this.log = log;
         Dialogs = dialogs;
+        Filters = new(this);
         ChooseFolderCommand = Command(ChooseFolderAsync, () => CanChooseFolder);
-        UseBundledFlowsealCommand = Command(UseBundledFlowsealAsync, () => CanChooseFolder && CanOfferBundledFlowseal);
-        RefreshStatusCommand = Command(RefreshIntegrationAsync,
+        UseBundledFlowsealCommand = Command(() => UseBundledFlowsealAsync(), () => CanChooseFolder && CanOfferBundledFlowseal);
+        RefreshStatusCommand = Command(() => RefreshIntegrationAsync(),
             () => (State.Settings.ZapretDirectory is not null || CanRequestAccess) && !IsRuntimeBusy);
         RefreshIntegrationCommand = RefreshStatusCommand;
         StartCommand = Command(() => ControlRuntimeAsync(RuntimeAction.Start), () => CanStart);
@@ -60,6 +61,7 @@ internal sealed class Session
     }
 
     public DesktopDialogs Dialogs { get; }
+    public FilterViewModel Filters { get; }
     public bool CanSave => canSave;
     public UserState State { get; private set; } = UserState.Empty;
     public ZapretInstallation? Installation { get; private set; }
@@ -82,9 +84,10 @@ internal sealed class Session
     public bool CanChooseFolder => canSave && !IsRuntimeBusy && ManagedRun is null;
     private bool HasStrategy(string? file) => Installation is { IsValid: true } install &&
         install.Strategies.Any(strategy => StringComparer.OrdinalIgnoreCase.Equals(strategy.FileName, file));
-    private bool CanStart => !IsRuntimeBusy && ManagedRun is null && HasStrategy(State.Settings.StrategyFile) &&
+    public bool HasStartupStrategy => canSave && HasStrategy(State.Settings.StrategyFile);
+    private bool CanStart => !Filters.IsDirty && !IsRuntimeBusy && ManagedRun is null && HasStrategy(State.Settings.StrategyFile) &&
         RuntimeStatus is { State: ZapretRuntimeState.NotRunning, OtherProcessCount: 0, UnresolvedProcessCount: 0 };
-    private bool CanChangeRun => !IsRuntimeBusy &&
+    private bool CanChangeRun => !Filters.IsDirty && !IsRuntimeBusy &&
         RuntimeStatus is { State: ZapretRuntimeState.Running, MatchingProcessCount: 1, OtherProcessCount: 0, UnresolvedProcessCount: 0 };
     private bool CanSwitch => CanChangeRun && ManagedRun is { } run && HasStrategy(State.Settings.StrategyFile) &&
         !StringComparer.OrdinalIgnoreCase.Equals(run.StrategyFile, State.Settings.StrategyFile);
@@ -118,15 +121,17 @@ internal sealed class Session
                 (observed with { CheckedAt = RuntimeStatus.CheckedAt, IdentifiedProcesses = RuntimeStatus.IdentifiedProcesses }) == RuntimeStatus &&
                 observed.IdentifiedProcesses.SequenceEqual(RuntimeStatus.IdentifiedProcesses))
                 return;
+            var ended = ManagedRun is not null && run is null;
             RuntimeStatus = observed;
             ManagedRun = run;
             Publish();
+            if (ended) Notify("zapret завершил работу.", NotificationKind.Warning);
         }
         catch (Exception error) { log.Write(error); }
         finally { stateGate.Release(); }
     }
 
-    public async Task InitializeAsync()
+    public async Task InitializeAsync(bool startAtLogin = false)
     {
         try
         {
@@ -141,13 +146,13 @@ internal sealed class Session
 
         if (bundledFlowseal is not null && canSave && !State.Settings.UseExternalFlowseal)
         {
-            await UseBundledFlowsealAsync();
+            await UseBundledFlowsealAsync(startAtLogin);
         }
         else if (State.Settings.ZapretDirectory is not null)
         {
             try
             {
-                await RefreshIntegrationAsync();
+                await RefreshIntegrationAsync(allowPrompt: !startAtLogin);
             }
             catch (Exception error)
             {
@@ -155,6 +160,30 @@ internal sealed class Session
             }
         }
         Publish();
+        if (startAtLogin && canSave)
+            await StartOnLoginAsync();
+    }
+
+    private async Task StartOnLoginAsync()
+    {
+        if (!HasStartupStrategy)
+        {
+            Notify("Автозапуск пропущен. Проверьте папку zapret и стратегию на «Обзоре».", NotificationKind.Warning);
+            return;
+        }
+        if (ManagedRun is not null) return;
+        if (RuntimeStatus.State == ZapretRuntimeState.Running || RuntimeStatus.OtherProcessCount > 0)
+        {
+            Notify("Другой zapret уже работает. Вторая копия не запущена.", NotificationKind.Information);
+            return;
+        }
+        if (!CanStart || RuntimeStatus.AccessDenied)
+        {
+            Notify("Автозапуск пропущен. Проверьте состояние zapret на «Обзоре».", NotificationKind.Warning);
+            return;
+        }
+        try { await ControlRuntimeAsync(RuntimeAction.Start); }
+        catch (Exception error) { Report(error); }
     }
 
     public ICommand Command(Func<Task> run, Func<bool>? canRun = null) =>
@@ -240,7 +269,7 @@ internal sealed class Session
         }
     }
 
-    private async Task UseBundledFlowsealAsync()
+    private async Task UseBundledFlowsealAsync(bool startAtLogin = false)
     {
         if (bundledFlowseal is null)
             return;
@@ -255,7 +284,7 @@ internal sealed class Session
                 var result = await bundledFlowseal.PrepareAsync();
                 if (!result.IsValid)
                     throw new InvalidDataException(result.Diagnostics.FirstOrDefault() ?? "Проверьте папку данных.");
-                await ConnectAsync(result, useExternal: false);
+                await ConnectAsync(result, useExternal: false, startAtLogin);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
             {
@@ -273,7 +302,7 @@ internal sealed class Session
         });
     }
 
-    private async Task ConnectAsync(ZapretInstallation installation, bool useExternal)
+    private async Task ConnectAsync(ZapretInstallation installation, bool useExternal, bool startAtLogin = false)
     {
         var strategy = installation.Strategies.FirstOrDefault(item =>
             StringComparer.OrdinalIgnoreCase.Equals(item.FileName, State.Settings.StrategyFile))
@@ -281,13 +310,14 @@ internal sealed class Session
         var settings = State.Settings with
         {
             ZapretDirectory = installation.Directory,
-            StrategyFile = strategy?.FileName,
+            // At login never substitute the first available BAT for a missing selection.
+            StrategyFile = startAtLogin ? State.Settings.StrategyFile : strategy?.FileName,
             OnboardingCompleted = true,
             UseExternalFlowseal = useExternal
         };
         await CommitAsync(State with { Settings = settings }, publish: false);
         RejectedFolderDiagnostics = [];
-        await CheckIntegrationAsync(installation, allowPrompt: true);
+        await CheckIntegrationAsync(installation, allowPrompt: !startAtLogin);
     }
 
     public async Task RunExclusiveAsync(Func<Task> operation)
@@ -340,7 +370,17 @@ internal sealed class Session
                     RuntimeAction.Restart => await runtimeController.RestartAsync(Installation!, run!),
                     _ => await runtimeController.StopAsync()
                 };
+                if (result.Succeeded) Filters.RuntimeRestarted();
                 ReportRuntimeResult(result);
+            if (result.Succeeded && action is RuntimeAction.Switch or RuntimeAction.Start &&
+                SolutionEditor is { } editor && State.LastInstall is { Active.Length: > 0 } previous &&
+                previous.Strategy != strategy && Installation is { } target &&
+                StringComparer.OrdinalIgnoreCase.Equals(previous.Directory, target.Directory))
+            {
+                var check = await editor.CreateAsync(target, strategy, State.Profiles);
+                if (check.BlockedSolutions.Length != 0 || check.CanApply)
+                    Notify("Стратегия изменилась. Проверьте совместимость в «Моих решениях».", NotificationKind.Warning);
+            }
             }
             finally
             {
@@ -375,13 +415,13 @@ internal sealed class Session
     private void ReportRuntimeResult(RuntimeControlResult result) => Notify(result.Message, result.Cancelled
         ? NotificationKind.Information : result.Succeeded ? NotificationKind.Success : NotificationKind.Warning);
 
-    private async Task RefreshIntegrationAsync()
+    private async Task RefreshIntegrationAsync(bool allowPrompt = true)
     {
         await stateGate.WaitAsync();
         try
         {
             RejectedFolderDiagnostics = [];
-            await CheckIntegrationAsync(allowPrompt: true);
+            await CheckIntegrationAsync(allowPrompt: allowPrompt);
         }
         finally
         {
@@ -394,7 +434,7 @@ internal sealed class Session
         var observed = await runtimeInspector.InspectAsync(Installation);
         if (runtimeController is not ElevatedRuntime elevated)
             return observed;
-        if (!observed.AccessDenied)
+        if (!observed.AccessDenied && !elevated.ScheduledActive)
         {
             elevated.CloseInspection();
             AccessRequestMessage = null;
@@ -431,6 +471,7 @@ internal sealed class Session
         {
             Installation = inspectedInstallation ?? (State.Settings.ZapretDirectory is { } directory
                 ? await inspector.InspectAsync(directory) : null);
+            await Filters.ReloadAsync();
             RuntimeStatus = await InspectRuntimeAsync(allowPrompt);
         }
         catch

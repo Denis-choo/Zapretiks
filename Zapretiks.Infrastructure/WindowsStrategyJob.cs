@@ -22,7 +22,14 @@ internal sealed partial class WindowsStrategyJob : IDisposable
     public bool EngineIsAlive => engine is not null && WaitForSingleObject(engine, 0) == 258;
     public int? EngineProcessId { get; private set; }
 
-    public static WindowsStrategyJob Launch(string directory, string strategy)
+    public static WindowsStrategyJob Launch(string directory, string strategy) =>
+        Launch(directory, strategy, null);
+
+    // Direct engine launch is reserved for the bundled startup worker. No command interpreter.
+    internal static WindowsStrategyJob LaunchEngine(string binDirectory, string arguments) =>
+        Launch(binDirectory, null, arguments);
+
+    private static WindowsStrategyJob Launch(string directory, string? strategy, string? engineArguments)
     {
         var handle = CreateJobObjectW(0, null);
         string? backgroundScript = null;
@@ -31,8 +38,15 @@ internal sealed partial class WindowsStrategyJob : IDisposable
             Check(!handle.IsInvalid);
             var limits = new ExtendedLimits { Basic = new BasicLimits { LimitFlags = 0x2000 } }; // KILL_ON_JOB_CLOSE
             Check(SetInformationJobObject(handle, 9, ref limits, Marshal.SizeOf<ExtendedLimits>()));
-            backgroundScript = PrepareBackgroundScript(directory, strategy);
-            LaunchInJob(handle, directory, backgroundScript is null ? strategy : Path.GetFileName(backgroundScript));
+            if (engineArguments is not null)
+                LaunchInJob(handle, directory, Path.Combine(directory, FlowsealInspector.Zapret2Engine), engineArguments);
+            else
+            {
+                backgroundScript = PrepareBackgroundScript(directory, strategy!);
+                var script = backgroundScript is null ? strategy : Path.GetFileName(backgroundScript);
+                LaunchInJob(handle, directory, Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                    $"/d /v:off /c set \"NO_UPDATE_CHECK=1\"&&\".\\{script}\"");
+            }
             return new(handle, backgroundScript);
         }
         catch
@@ -86,7 +100,7 @@ internal sealed partial class WindowsStrategyJob : IDisposable
     }
 
     // Attach at process creation. Even a batch that immediately uses START cannot escape the ownership check.
-    private static void LaunchInJob(SafeFileHandle handle, string directory, string strategy)
+    private static void LaunchInJob(SafeFileHandle handle, string directory, string executable, string arguments)
     {
         nuint size = 0;
         InitializeProcThreadAttributeList(0, 1, 0, ref size);
@@ -101,11 +115,9 @@ internal sealed partial class WindowsStrategyJob : IDisposable
             Marshal.WriteIntPtr(handleSlot, handle.DangerousGetHandle());
             Check(UpdateProcThreadAttribute(attributes, 0, 0x2000D, handleSlot, (nuint)IntPtr.Size, 0, 0));
             var startup = new StartupInfoEx { Size = Marshal.SizeOf<StartupInfoEx>(), Attributes = attributes };
-            var cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe");
-            // The strategy name was allowlisted. Keep the directory out of the command text entirely.
-            var commandLine = new StringBuilder($"\"{cmd}\" /d /v:off /c set \"NO_UPDATE_CHECK=1\"&&\".\\{strategy}\"");
+            var commandLine = new StringBuilder($"\"{executable}\" {arguments}");
             const uint extendedStartupInfo = 0x80000, createNoWindow = 0x08000000;
-            Check(CreateProcessW(cmd, commandLine, 0, 0, false, extendedStartupInfo | createNoWindow, 0,
+            Check(CreateProcessW(executable, commandLine, 0, 0, false, extendedStartupInfo | createNoWindow, 0,
                 directory, ref startup, out var process));
             CloseHandle(process.Thread);
             CloseHandle(process.Process);

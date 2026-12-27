@@ -70,6 +70,8 @@ public sealed class FlowsealConfigurationPreview : IConfigurationPreview
 
         var requested = new Dictionary<ListReference, string[]>();
         var additions = new Dictionary<ListReference, HashSet<string>>();
+        var blockedIds = real.Except(compatible).Select(p => p.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var covered = 0;
         var duplicates = 0;
         foreach (var target in Targets)
         {
@@ -84,25 +86,50 @@ public sealed class FlowsealConfigurationPreview : IConfigurationPreview
                 continue;
 
             var scopes = rules.Where(rule => rule.Contains(reference)).ToArray();
+            void Unsupported()
+            {
+                foreach (var solution in compatible.Where(p => target.Entries(p).Length > 0))
+                    blockedIds.Add(solution.Id);
+            }
             if (scopes.Length == 0)
             {
+                Unsupported();
                 warnings.Add($"Выбранная стратегия не использует {reference.FileName}. Его адреса пропущены.");
                 continue;
             }
 
             var own = sources[reference];
             if (reference.FileName == ManagedList.IpSetName && !MayAddIps(own, warnings))
+            {
+                if (own.Text is null || own.Count != 0) Unsupported();
                 continue;
+            }
 
             // A stock list only makes a user entry redundant when it is present in every rule using that user list.
             var peers = scopes[0].Where(peer => peer.Kind == reference.Kind && scopes.All(rule => rule.Contains(peer)) &&
                 (peer == reference || !sources[peer].HasHostExemptions));
             var existing = peers.SelectMany(peer => sources[peer].Entries).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            additions[reference].UnionWith(unique.Where(entry => !existing.Contains(entry)));
+            // Only literal suffix matches count. A hostlist with exceptions or ^exact entries
+            // cannot prove that all of a child domain is already covered.
+            var fresh = unique.Where(entry => !existing.Contains(entry)).ToArray();
+            if (reference.Kind is ListKind.Domains or ListKind.DomainExclusions)
+            {
+                var known = peers.Where(p => !sources[p].HasHostExemptions)
+                    .SelectMany(p => sources[p].Entries).Concat(unique)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                fresh = fresh.Where(domain =>
+                {
+                    for (int i = domain.IndexOf('.'); i >= 0; i = domain.IndexOf('.', i + 1))
+                        if (known.Contains(domain[(i + 1)..])) return false;
+                    return true;
+                }).ToArray();
+            }
+            covered += unique.Length - fresh.Length;
+            additions[reference].UnionWith(fresh);
         }
 
         foreach (var target in Targets.Where(target => target.Reference.Kind is ListKind.Domains or ListKind.Networks))
-            ExplainConflicts(target, rules, sources, requested[target.Reference], additions, compatible, warnings);
+            ExplainConflicts(target, rules, sources, requested[target.Reference], additions, compatible, warnings, blockedIds);
 
         if (duplicates > 0)
             warnings.Add($"Совпадающие записи выбранных решений объединены ({duplicates}).");
@@ -111,7 +138,18 @@ public sealed class FlowsealConfigurationPreview : IConfigurationPreview
             warnings.Add("В списке IP будут только адреса выбранных решений. После снятия последнего IP-решения список IP будет выключен.");
         if (additions[ipset].Count > 0 && checkedStrategy.Contains("%GameFilter", StringComparison.OrdinalIgnoreCase) &&
             compatible.Any(profile => profile.Category == ProfileCategory.Games && profile.IncludeNetworks.Length > 0))
-            warnings.Add("Список IP действует на портах выбранной стратегии. Дополнительные игровые порты настраиваются через Game Filter в меню service.bat.");
+        {
+            try
+            {
+                var flag = ListTransaction.Read(Path.Combine(installation.Directory, "utils", "game_filter.enabled"), 4096);
+                if (GameFilter.Parse(flag).Mode == GameFilterMode.Disabled)
+                    warnings.Add("Game Filter выключен. IP из игровых решений действуют только на обычных портах выбранной стратегии.");
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                warnings.Add("Не удалось прочитать настройки игровых портов. Проверьте Game Filter на «Обзоре».");
+            }
+        }
 
         var files = Targets.Select(target =>
         {
@@ -119,7 +157,7 @@ public sealed class FlowsealConfigurationPreview : IConfigurationPreview
             return new ConfigurationFilePlan(reference.FileName, sources[reference].Text is not null,
                 sources[reference].Count, additions[reference].Order(StringComparer.OrdinalIgnoreCase).ToArray());
         }).ToArray();
-        return new(files, warnings);
+        return new(files, warnings) { BlockedSolutions = [.. blockedIds], CoveredCount = covered };
     }
 
     private static async Task<Dictionary<string, string?>> ReadListsAsync(string root, List<string> warnings, CancellationToken token)
@@ -160,7 +198,7 @@ public sealed class FlowsealConfigurationPreview : IConfigurationPreview
 
     private static void ExplainConflicts(ListTarget target, IReadOnlyList<HashSet<ListReference>> rules,
         IReadOnlyDictionary<ListReference, ListContents> sources, string[] requested,
-        Dictionary<ListReference, HashSet<string>> additions, SolutionProfile[] profiles, List<string> warnings)
+        Dictionary<ListReference, HashSet<string>> additions, SolutionProfile[] profiles, List<string> warnings, HashSet<string> blockedIds)
     {
         if (requested.Length == 0)
             return;
@@ -192,7 +230,15 @@ public sealed class FlowsealConfigurationPreview : IConfigurationPreview
         if (blocked.Count > 0)
         {
             additions[target.Reference].ExceptWith(blocked);
-            var affected = profiles.Where(profile => target.Entries(profile).Any(blocked.Contains)).Select(profile => $"«{profile.Name}»");
+            var shadowed = profiles.Where(p => target.Entries(p).Any(blocked.Contains)).ToArray();
+            foreach (var profile in shadowed) blockedIds.Add(profile.Id);
+            var affected = shadowed.Select(p => $"«{p.Name}»");
+            var responsible = profiles.Where(p => {
+                var scope = domains ? Coverage.Domains(p.ExcludeDomains, []) : Coverage.Networks(p.ExcludeNetworks);
+                return blocked.Any(scope.Covers);
+            }).Select(p => $"«{p.Name}»").ToArray();
+            if (responsible.Length > 0)
+                warnings.Add($"Проверьте исключения в {Examples(responsible)}.");
             warnings.Add($"В решениях {Examples(affected)} исключения перекрывают адреса {Examples(blocked)}. Эти записи пропущены.");
         }
         if (partial.Count > 0)

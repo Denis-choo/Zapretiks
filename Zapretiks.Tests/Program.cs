@@ -13,6 +13,9 @@ if (args is ["--runtime-test-engine", ..])
 var tests = new (string Name, Func<Task> Run)[]
 {
     ("Canonical domain and network validation", ValidateEntries),
+    ("TatNet public cache, private sessions and snapshot validation", TatNetTests.GatewayAndCache),
+    ("TatNet verification errors and account actions", TatNetTests.Accounts),
+    ("Game Filter, IPSet transitions, manual lists, undo and conflicting writes", ConfigurationEditorTests.FilterSettings),
     ("Production catalog omits test entries and validates links to imported user reports", LoadCatalog),
     ("Local state survives a fresh store instance", PersistState),
     ("Libraries from before game detection was removed still open", LoadLegacySettings),

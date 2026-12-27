@@ -41,7 +41,7 @@ internal sealed class ListTransaction(string dataDirectory, string root)
             try { journal = JsonSerializer.Deserialize<ListJournal>(bytes); }
             catch (JsonException e) { throw new InvalidDataException("Повреждена резервная копия списков.", e); }
             if (journal?.Files is not { Length: > 0 and <= 4 } || journal.Id == Guid.Empty ||
-                journal.Files.Any(f => f is null || !FlowsealConfigurationPreview.FileNames.Contains(f.Name) ||
+                journal.Files.Any(f => f is null || !(FlowsealConfigurationPreview.FileNames.Contains(f.Name) || f.Name == FlowsealFilters.Backup) ||
                     f.Before?.Length > MaxListBytes || Hash(f.Before) != f.BeforeHash ||
                     !(f.AfterHash == "-" || f.AfterHash is { Length: 64 } && f.AfterHash.All(char.IsAsciiHexDigit))) ||
                 journal.Files.Select(f => f.Name).Distinct().Count() != journal.Files.Length)
@@ -136,7 +136,7 @@ internal sealed class ListTransaction(string dataDirectory, string root)
         catch (DirectoryNotFoundException) { return null; }
     }
 
-    private static void ReplaceChecked(string path, byte[]? expected, byte[]? next, int limit = MaxListBytes)
+    internal static void ReplaceChecked(string path, byte[]? expected, byte[]? next, int limit = MaxListBytes)
     {
         if (next?.Length > limit)
             throw new InvalidDataException($"Файл {Path.GetFileName(path)} превысит допустимый размер.");

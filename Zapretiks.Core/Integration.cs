@@ -27,6 +27,8 @@ public sealed record ConfigurationPlan(
     IReadOnlyList<ConfigurationFilePlan> Files,
     IReadOnlyList<string> Warnings)
 {
+    public string[] BlockedSolutions { get; init; } = [];
+    public int CoveredCount { get; init; }
     public bool CanApply { get; init; }
     public bool CanUndo { get; init; }
     public string? Revision { get; init; }

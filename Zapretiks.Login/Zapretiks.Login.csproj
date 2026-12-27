@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <!-- Build dependency only. The GUI embeds a ZIP, it never references this executable. -->
+    <ShouldBeValidatedAsExecutableReference>false</ShouldBeValidatedAsExecutableReference>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <StartupHookSupport>false</StartupHookSupport>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <Version>0.4.2</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Zapretiks.Infrastructure/Zapretiks.Infrastructure.csproj" />
+  </ItemGroup>
+  <!-- Only the worker and its private runtime are installed. Never copy a portable app directory at elevation. -->
+  <Target Name="PackageLoginWorker" AfterTargets="Build"
+          Inputs="$(TargetPath);$(TargetDir)Zapretiks.Infrastructure.dll;$(TargetDir)Zapretiks.Core.dll;$(TargetDir)Zapretiks.Login.runtimeconfig.json;$(MSBuildProjectFullPath)"
+          Outputs="$(BaseIntermediateOutputPath)$(Configuration)/LoginWorker.zip">
+    <ItemGroup>
+      <_LoginFiles Include="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll'" />
+      <_LoginFiles Include="$(TargetPath);$(TargetDir)Zapretiks.Login.exe;$(TargetDir)Zapretiks.Login.deps.json;$(TargetDir)Zapretiks.Login.runtimeconfig.json" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_WorkerStage>$(IntermediateOutputPath)stage-$([System.Guid]::NewGuid().ToString('N'))</_WorkerStage>
+    </PropertyGroup>
+    <Copy SourceFiles="@(_LoginFiles)" DestinationFolder="$(_WorkerStage)" />
+    <ZipDirectory SourceDirectory="$(_WorkerStage)" DestinationFile="$(BaseIntermediateOutputPath)$(Configuration)/LoginWorker.zip" Overwrite="true" />
+    <RemoveDir Directories="$(_WorkerStage)" />
+  </Target>
+</Project>

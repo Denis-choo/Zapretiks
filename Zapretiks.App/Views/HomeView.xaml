@@ -1,16 +1,32 @@
 <UserControl x:Class="Zapretiks.App.Views.HomeView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:ui="clr-namespace:Zapretiks.App"
+             xmlns:views="clr-namespace:Zapretiks.App.Views"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="IntegrationParts.xaml" />
-                <ResourceDictionary Source="../Resources/World.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="VisibleWhen" />
+            <DataTemplate x:Key="FilterModeTemplate">
+                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+            </DataTemplate>
+            <Style x:Key="FilterLabel" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+                <Setter Property="FontWeight" Value="Bold" />
+                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Setter Property="Margin" Value="0,0,0,5" />
+            </Style>
+            <Style x:Key="FilterNote" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+                <Setter Property="Margin" Value="0,8,0,0" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Style.Triggers>
+                    <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                </Style.Triggers>
+            </Style>
             <Style x:Key="StatusHeading" TargetType="TextBlock" BasedOn="{StaticResource PageTitleText}">
-                <Setter Property="FontSize" Value="34" />
-                <Setter Property="LineHeight" Value="42" />
+                <Setter Property="FontSize" Value="31" />
+                <Setter Property="LineHeight" Value="38" />
                 <Setter Property="TextWrapping" Value="Wrap" />
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding IsRunning}" Value="True">
@@ -20,38 +36,43 @@
             </Style>
             <DataTemplate x:Key="CatalogPreview">
                 <Button Command="{Binding DataContext.OpenCatalogCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                        CommandParameter="{Binding}" Margin="8,0" Height="178" Cursor="Hand"
+                        CommandParameter="{Binding}" Margin="8,0" Cursor="Hand"
                         AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Description}"
                         FocusVisualStyle="{StaticResource ButtonKeyboardFocus}">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
-                            <Grid>
-                                <Border Background="{StaticResource SurfaceBrush}" CornerRadius="16" />
-                                <Border x:Name="Artwork" CornerRadius="16" VerticalAlignment="Top" Height="132">
-                                    <Border.Background>
-                                        <ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill" AlignmentY="Top" />
-                                    </Border.Background>
-                                    <Border.OpacityMask>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="White" Offset="0.38" />
-                                            <GradientStop Color="#A0FFFFFF" Offset="0.56" />
-                                            <GradientStop Color="Transparent" Offset="0.76" />
-                                        </LinearGradientBrush>
-                                    </Border.OpacityMask>
-                                </Border>
-                                <Image x:Name="SquareLogo" Source="{Binding Cover}" Visibility="Collapsed" Stretch="Uniform"
-                                       Height="72" Width="86" VerticalAlignment="Top" Margin="0,12,0,0" />
-                                <TextBlock x:Name="Initials" Text="{Binding CoverMark}" Visibility="Collapsed"
-                                           Style="{StaticResource PageTitleText}" FontSize="32" Margin="0,21,0,0"
-                                           Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" />
-                                <StackPanel Margin="16,0,16,12" VerticalAlignment="Bottom">
-                                    <TextBlock Text="{Binding Title}" Style="{StaticResource SectionTitleText}" FontSize="18"
-                                               TextTrimming="CharacterEllipsis" LineHeight="24" />
-                                    <TextBlock Text="{Binding Description}" Style="{StaticResource BodyText}" Margin="0,3,0,0"
-                                               FontWeight="Medium" FontSize="14" TextWrapping="Wrap" Height="38"
-                                               LineHeight="19" LineStackingStrategy="BlockLineHeight" TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                                <Border x:Name="Edge" BorderBrush="#28DCCEFF" BorderThickness="1" CornerRadius="16" />
+                            <Grid Background="Transparent">
+                                <Grid x:Name="Card" Background="Transparent">
+                                    <Border Background="{StaticResource SurfaceBrush}" CornerRadius="16" />
+                                    <Border x:Name="Artwork" CornerRadius="16" RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,0,24">
+                                        <Border.Background>
+                                            <ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill" />
+                                        </Border.Background>
+                                        <Border.OpacityMask>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                <GradientStop Color="White" Offset="0.45" />
+                                                <GradientStop Color="#66FFFFFF" Offset="0.62" />
+                                                <GradientStop Color="Transparent" Offset="0.9" />
+                                            </LinearGradientBrush>
+                                        </Border.OpacityMask>
+                                    </Border>
+                                    <Image x:Name="SquareLogo" Source="{Binding Cover}" Visibility="Collapsed" Stretch="Uniform"
+                                           Height="72" Width="86" VerticalAlignment="Top" Margin="0,12,0,0" />
+                                    <TextBlock x:Name="Initials" Text="{Binding CoverMark}" Visibility="Collapsed"
+                                               Style="{StaticResource PageTitleText}" FontSize="32" Margin="0,21,0,0"
+                                               Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" />
+                                    <StackPanel x:Name="Caption" Margin="16,0,16,12" VerticalAlignment="Bottom">
+                                        <TextBlock Text="{Binding Title}" Style="{StaticResource SectionTitleText}" FontSize="18"
+                                                   TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="44"
+                                                       LineHeight="22" LineStackingStrategy="BlockLineHeight" />
+                                        <TextBlock Text="{Binding CardDate}" Foreground="{StaticResource MutedBrush}"
+                                                       FontSize="13" FontWeight="SemiBold" Margin="0,4,0,0"
+                                                       TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <Border BorderBrush="{StaticResource SubtleBorderBrush}" BorderThickness="1" CornerRadius="16" />
+                                    <Border x:Name="Edge" Opacity="0" BorderBrush="{StaticResource AccentBrush}"
+                                            BorderThickness="1" CornerRadius="16" />
+                                </Grid>
                             </Grid>
                             <ControlTemplate.Triggers>
                                 <DataTrigger Binding="{Binding HasWideCover}" Value="False">
@@ -61,11 +82,31 @@
                                 <DataTrigger Binding="{Binding Cover}" Value="{x:Null}">
                                     <Setter TargetName="Initials" Property="Visibility" Value="Visible" />
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="Compact">
+                                    <Setter TargetName="Artwork" Property="HorizontalAlignment" Value="Left" />
+                                    <Setter TargetName="Artwork" Property="VerticalAlignment" Value="Center" />
+                                    <Setter TargetName="Artwork" Property="Width" Value="96" />
+                                    <Setter TargetName="Artwork" Property="Height" Value="54" />
+                                    <Setter TargetName="Artwork" Property="CornerRadius" Value="9" />
+                                    <Setter TargetName="Artwork" Property="Margin" Value="10,0" />
+                                    <Setter TargetName="Artwork" Property="OpacityMask" Value="{x:Null}" />
+                                    <Setter TargetName="SquareLogo" Property="HorizontalAlignment" Value="Left" />
+                                    <Setter TargetName="SquareLogo" Property="Margin" Value="23,0" />
+                                    <Setter TargetName="SquareLogo" Property="VerticalAlignment" Value="Center" />
+                                    <Setter TargetName="SquareLogo" Property="Width" Value="70" />
+                                    <Setter TargetName="SquareLogo" Property="Height" Value="60" />
+                                    <Setter TargetName="Initials" Property="HorizontalAlignment" Value="Left" />
+                                    <Setter TargetName="Initials" Property="VerticalAlignment" Value="Center" />
+                                    <Setter TargetName="Initials" Property="Margin" Value="16,0" />
+                                    <Setter TargetName="Caption" Property="VerticalAlignment" Value="Center" />
+                                    <Setter TargetName="Caption" Property="Margin" Value="118,0,10,0" />
+                                </DataTrigger>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Edge" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                    <Setter TargetName="Card" Property="ui:Motion.Lift" Value="2" />
+                                    <Setter TargetName="Edge" Property="ui:Motion.Fade" Value=".62" />
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter Property="Opacity" Value=".84" />
+                                    <Setter TargetName="Card" Property="ui:Motion.Lift" Value="0" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -75,80 +116,90 @@
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <ScrollViewer Background="{StaticResource RuntimePanelBrush}" VerticalScrollBarVisibility="Auto"
+    <ScrollViewer Background="Transparent" VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
-        <Grid MaxWidth="1250" Margin="40,24,40,30">
+        <Grid x:Name="Overview" MaxWidth="1540" Margin="40,24,40,30">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" MinHeight="280" />
+                <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <DockPanel>
+            <DockPanel x:Name="Heading">
                 <Button DockPanel.Dock="Right" Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                        CommandParameter="Account" VerticalAlignment="Center" Padding="15,6" MinHeight="38">
-                    <StackPanel Orientation="Horizontal" DataContext="{Binding DataContext.Account, RelativeSource={RelativeSource AncestorType=Window}}">
-                        <TextBlock Text="&#xE77B;" Style="{StaticResource FluentIcon}" FontSize="16" Margin="0,0,9,0" />
-                        <TextBlock VerticalAlignment="Center" MaxWidth="192" TextTrimming="CharacterEllipsis">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Text" Value="Войти" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding SignedIn}" Value="True">
-                                            <Setter Property="Text" Value="{Binding Nickname}" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                        DataContext="{Binding DataContext.Account, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Style="{StaticResource SoftAction}" CommandParameter="Account" VerticalAlignment="Center"
+                        Padding="5,4,17,4" MinHeight="44" AutomationProperties.Name="{Binding DisplayName}">
+                    <StackPanel Orientation="Horizontal">
+                        <Grid Width="34" Height="34">
+                            <Ellipse Fill="{StaticResource AvatarFill}"/>
+                            <Path Data="{StaticResource Mark.Profile}" Stroke="White">
+                                <Path.Style>
+                                    <Style TargetType="Path" BasedOn="{StaticResource LineMark}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SignedIn}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                            <TextBlock Text="{Binding Initial}" Visibility="{Binding SignedIn, Converter={StaticResource VisibleWhen}}"
+                                       Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="ExtraBold" FontSize="17"/>
+                            <Ellipse RenderOptions.BitmapScalingMode="HighQuality">
+                                <Ellipse.Fill><ImageBrush ImageSource="{Binding SavedAvatar}" Stretch="UniformToFill"/></Ellipse.Fill>
+                            </Ellipse>
+                        </Grid>
+                        <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" MaxWidth="190"
+                                   Margin="11,0,0,0" VerticalAlignment="Center" FontSize="15" FontWeight="Bold" />
                     </StackPanel>
                 </Button>
                 <TextBlock Text="{DynamicResource Home.Title}" Style="{StaticResource PageTitleText}"
                            AutomationProperties.HeadingLevel="Level1" />
             </DockPanel>
-            <Grid Grid.Row="1" Margin="0,10,0,18">
+            <Grid x:Name="RuntimeArea" Grid.Row="1" Margin="0,14,0,20" MaxWidth="838">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="0.87*" MinWidth="268" MaxWidth="460" />
-                    <ColumnDefinition Width="1.25*" />
+                    <ColumnDefinition Width=".9*" MinWidth="256" />
+                    <ColumnDefinition Width="1.1*" />
                 </Grid.ColumnDefinitions>
-                <Border Grid.ColumnSpan="2" Margin="170,-5,-28,0" IsHitTestVisible="False" Opacity=".37">
-                    <Border.Background>
-                        <DrawingBrush Stretch="Uniform" AlignmentX="Right">
-                            <DrawingBrush.Drawing>
-                                <GeometryDrawing Geometry="{StaticResource WorldCoastline}" Brush="{StaticResource MapDots}" />
-                            </DrawingBrush.Drawing>
-                        </DrawingBrush>
-                    </Border.Background>
-                    <Border.OpacityMask>
-                        <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-                            <GradientStop Color="Transparent" Offset="0" />
-                            <GradientStop Color="#65FFFFFF" Offset=".21" />
-                            <GradientStop Color="#34FFFFFF" Offset=".46" />
-                            <GradientStop Color="#ADFFFFFF" Offset=".79" />
-                            <GradientStop Color="#6CFFFFFF" Offset="1" />
-                        </LinearGradientBrush>
-                    </Border.OpacityMask>
-                </Border>
-                <Grid Visibility="{Binding ShowRuntimeControls, Converter={StaticResource VisibleWhen}}">
-                    <Button Content="Запустить zapret" Command="{Binding StartCommand}" Style="{StaticResource RuntimeStartButton}"
-                            Visibility="{Binding ShowStart, Converter={StaticResource VisibleWhen}}" />
-                    <Button Content="Разрешить доступ" Command="{Binding RefreshStatusCommand}" Style="{StaticResource RuntimeStartButton}"
-                            Tag="Permission" Visibility="{Binding ShowAccessRequest, Converter={StaticResource VisibleWhen}}" />
-                    <Button Content="Остановить zapret" Command="{Binding StopCommand}" Style="{StaticResource RuntimeStopButton}"
-                            Visibility="{Binding HasManagedRun, Converter={StaticResource VisibleWhen}}" />
-                    <Button Content="Остановить внешний zapret" Command="{Binding StopExternalCommand}" Style="{StaticResource RuntimeStopButton}"
-                            Visibility="{Binding ShowExternalStopAsPrimary, Converter={StaticResource VisibleWhen}}" />
-                </Grid>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="20,12,0,12" MaxWidth="452"
+                <Button x:Name="RuntimeControl" UseLayoutRounding="False" Visibility="{Binding ShowRuntimeControls, Converter={StaticResource VisibleWhen}}">
+                    <Button.LayoutTransform>
+                        <ScaleTransform x:Name="DialScale" />
+                    </Button.LayoutTransform>
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource RuntimeButton}">
+                            <Setter Property="Content" Value="Запустить zapret" />
+                            <Setter Property="Command" Value="{Binding StartCommand}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ShowAccessRequest}" Value="True">
+                                    <Setter Property="Content" Value="Разрешить доступ" />
+                                    <Setter Property="Command" Value="{Binding RefreshStatusCommand}" />
+                                    <Setter Property="Tag" Value="Permission" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding ShowExternalStopAsPrimary}" Value="True">
+                                    <Setter Property="Content" Value="Остановить внешний zapret" />
+                                    <Setter Property="Command" Value="{Binding StopExternalCommand}" />
+                                    <Setter Property="Tag" Value="Stop" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding HasManagedRun}" Value="True">
+                                    <Setter Property="Content" Value="Остановить zapret" />
+                                    <Setter Property="Command" Value="{Binding StopCommand}" />
+                                    <Setter Property="Tag" Value="Stop" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="15,0,0,0" MaxWidth="464"
+                            SizeChanged="OnRuntimePanelSizeChanged"
                             Visibility="{Binding ShowRuntimeControls, Converter={StaticResource VisibleWhen}}">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="zapret" Foreground="{StaticResource AccentSoftBrush}" FontSize="18" FontWeight="Bold"
-                                   VerticalAlignment="Center" />
-                        <Button Content="&#xE72C;" Command="{Binding RefreshStatusCommand}" Style="{StaticResource IconButton}"
-                                ToolTip="{DynamicResource Home.RefreshStatus}" AutomationProperties.Name="{DynamicResource Home.RefreshStatus}"
-                                Height="29" Width="29" Padding="1" Margin="11,0,0,0" />
-                    </StackPanel>
-                    <TextBlock Text="{Binding StatusText}" Style="{StaticResource StatusHeading}" Margin="0,1,0,0"
-                               AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite" />
+                    <StackPanel.LayoutTransform>
+                        <ScaleTransform x:Name="ControlsScale" />
+                    </StackPanel.LayoutTransform>
+                    <DockPanel LastChildFill="True">
+                        <Button DockPanel.Dock="Right" Content="&#xE72C;" Command="{Binding RefreshStatusCommand}"
+                                Style="{StaticResource IconButton}" Width="34" Height="34" Padding="4" Margin="10,0,0,0"
+                                AutomationProperties.Name="{DynamicResource Home.RefreshStatus}" />
+                        <TextBlock Text="{Binding StatusText}" Style="{StaticResource StatusHeading}" VerticalAlignment="Center"
+                                   AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite" />
+                    </DockPanel>
                     <TextBlock Text="{Binding StatusDetail}">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
@@ -159,16 +210,63 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <StackPanel Margin="0,18,0,0" Visibility="{Binding HasConnectedInstallation, Converter={StaticResource VisibleWhen}}">
-                        <TextBlock Text="{DynamicResource Home.Strategy}" Style="{StaticResource BodyText}" Margin="0,0,0,6" />
-                        <ContentControl HorizontalAlignment="Left" Width="295" Content="{Binding}" HorizontalContentAlignment="Stretch"
-                                        ContentTemplate="{StaticResource StrategyPickerTemplate}" />
+                    <StackPanel Margin="0,12,0,0" Visibility="{Binding HasConnectedInstallation, Converter={StaticResource VisibleWhen}}">
+                        <TextBlock Text="{DynamicResource Home.Strategy}" Style="{StaticResource FilterLabel}" />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="{Binding Filters.PortLabel}" Command="{Binding Filters.PortsCommand}"
+                                    Visibility="{Binding Filters.SupportsGame, Converter={StaticResource VisibleWhen}}"
+                                    ToolTip="Диапазоны TCP и UDP для Game Filter" AutomationProperties.Name="Игровые порты"
+                                    Margin="10,0,0,0" MinWidth="102" ui:ButtonFace.Icon="{StaticResource Mark.Ports}" Style="{StaticResource SoftAction}" />
+                            <ContentControl Content="{Binding}" HorizontalContentAlignment="Stretch"
+                                            ContentTemplate="{StaticResource StrategyPickerTemplate}" />
+                        </DockPanel>
+                        <StackPanel DataContext="{Binding Filters}" IsEnabled="{Binding CanEdit}"
+                                    Visibility="{Binding IsAvailable, Converter={StaticResource VisibleWhen}}">
+                            <Grid Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,5,0" Visibility="{Binding SupportsGame, Converter={StaticResource VisibleWhen}}">
+                                    <TextBlock Text="Game Filter" Style="{StaticResource FilterLabel}" />
+                                    <ComboBox ItemsSource="{Binding GameModes}" ItemTemplate="{StaticResource FilterModeTemplate}" SelectedValuePath="Value"
+                                              SelectedValue="{Binding Game, Mode=TwoWay}" AutomationProperties.Name="Game Filter"
+                                              ToolTip="Дополнительные порты для игровых правил стратегии" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Margin="5,0,0,0" Visibility="{Binding SupportsIpSet, Converter={StaticResource VisibleWhen}}">
+                                    <TextBlock Text="IPSet" Style="{StaticResource FilterLabel}" />
+                                    <ComboBox ItemsSource="{Binding IpModes}" ItemTemplate="{StaticResource FilterModeTemplate}" SelectedValuePath="Value"
+                                              SelectedValue="{Binding IpSet, Mode=TwoWay}" AutomationProperties.Name="IPSet"
+                                              ToolTip="К каким адресам применять IP-правила стратегии" />
+                                </StackPanel>
+                            </Grid>
+                            <StackPanel Margin="0,12,0,0" Visibility="{Binding EditingPorts, Converter={StaticResource VisibleWhen}}">
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button DockPanel.Dock="Right" Content="По умолчанию" Command="{Binding DefaultPortsCommand}"
+                                            FontSize="13" Padding="10,4" MinHeight="30" />
+                                    <TextBlock Text="Игровые порты" Style="{StaticResource SmallTitleText}" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <DockPanel>
+                                    <TextBlock Text="TCP" Width="44" Style="{StaticResource FilterLabel}" VerticalAlignment="Center" />
+                                    <TextBox Text="{Binding Tcp, UpdateSourceTrigger=PropertyChanged}" MaxLength="512" AutomationProperties.Name="Порты TCP" />
+                                </DockPanel>
+                                <DockPanel Margin="0,7,0,0">
+                                    <TextBlock Text="UDP" Width="44" Style="{StaticResource FilterLabel}" VerticalAlignment="Center" />
+                                    <TextBox Text="{Binding Udp, UpdateSourceTrigger=PropertyChanged}" MaxLength="512" AutomationProperties.Name="Порты UDP" />
+                                </DockPanel>
+                            </StackPanel>
+                            <TextBlock Text="{Binding Hint}" Style="{StaticResource FilterNote}" Foreground="{StaticResource WarningBrush}" />
+                            <TextBlock Text="{Binding RestartNotice}" Style="{StaticResource FilterNote}" Foreground="{StaticResource AccentSoftBrush}" />
+                            <TextBlock Text="{Binding Error}" Style="{StaticResource FilterNote}" Foreground="{StaticResource ErrorBrush}"
+                                       AutomationProperties.LiveSetting="Assertive" />
+                            <WrapPanel Margin="0,10,0,0" Visibility="{Binding IsDirty, Converter={StaticResource VisibleWhen}}">
+                                <Button Content="Сохранить фильтры" ui:ButtonFace.Icon="{StaticResource Mark.Check}" Command="{Binding SaveCommand}" Style="{StaticResource PrimaryButton}" />
+                                <Button Content="Сбросить" Command="{Binding ResetCommand}" Margin="8,0,0,0"/>
+                            </WrapPanel>
+                        </StackPanel>
                     </StackPanel>
                     <WrapPanel Visibility="{Binding HasManagedRun, Converter={StaticResource VisibleWhen}}" Margin="0,12,0,0">
                         <Button Content="Сменить стратегию" Command="{Binding SwitchCommand}"
                                 Visibility="{Binding ShowSwitch, Converter={StaticResource VisibleWhen}}"
                                 Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" />
-                        <Button Content="Перезапустить" Command="{Binding RestartCommand}" Margin="0,0,8,6" />
+                        <Button Content="Перезапустить" ui:ButtonFace.Icon="{StaticResource Mark.Refresh}" Command="{Binding RestartCommand}" Margin="0,0,8,6" />
                         <Button Content="Остановить внешний zapret" Command="{Binding StopExternalCommand}" Style="{StaticResource DangerButton}"
                                 Visibility="{Binding ShowExternalStopAsSecondary, Converter={StaticResource VisibleWhen}}" />
                     </WrapPanel>
@@ -201,19 +299,19 @@
                 </StackPanel>
             </Grid>
             <StackPanel Grid.Row="2">
-                <DockPanel Margin="0,0,0,16">
-                    <Button DockPanel.Dock="Right" Content="Весь каталог" Command="{Binding OpenCatalogCommand}"
+                <DockPanel x:Name="PreviewHeading" Margin="0,0,0,16">
+                    <Button DockPanel.Dock="Right" Content="Весь каталог" ui:ButtonFace.Icon="{StaticResource Mark.Grid}" ui:ButtonFace.Radius="20" Command="{Binding OpenCatalogCommand}"
                             Style="{StaticResource NavigationLink}" />
-                    <TextBlock Text="Каталог решений" Style="{StaticResource SectionTitleText}" FontSize="23" LineHeight="31"
+                    <TextBlock Text="Каталог решений" Style="{StaticResource SectionTitleText}" FontSize="22" FontWeight="SemiBold" LineHeight="31"
                                AutomationProperties.HeadingLevel="Level2" VerticalAlignment="Center" />
                 </DockPanel>
-                <ItemsControl ItemsSource="{Binding Catalog.Featured}" ItemTemplate="{StaticResource CatalogPreview}"
+                <ItemsControl x:Name="PreviewCards" Height="178" ItemsSource="{Binding Catalog.Featured}" ItemTemplate="{StaticResource CatalogPreview}"
                               Margin="-8,0" Visibility="{Binding Catalog.HasFeatured, Converter={StaticResource VisibleWhen}}">
                     <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate>
+                        <ItemsPanelTemplate><views:FeaturedCardPanel Rows="1" /></ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                 </ItemsControl>
-                <Border Height="178" Padding="0,14,0,0">
+                <Border Padding="0,14,0,0">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Style.Triggers>
